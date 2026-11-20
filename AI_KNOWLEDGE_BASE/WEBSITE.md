@@ -306,7 +306,7 @@ returned **404** for all of them. Source: the SEO consultant's "Website Migratio
 | Title template | `app/layout.jsx` | `'%s \| TestingColorVision'`; the homepage uses `title.absolute` |
 | `robots.txt` | `app/robots.js` | Dynamic by `Host`: `uat`/`dev`/`qa`/`stage`/`staging`/`localhost` → `Disallow: /`; any other host → allow all except `/app/`, `/api/` |
 | `sitemap.xml` | `app/sitemap.js` | Hand-kept list of 34 routes — add new pages here |
-| Old-URL redirects | `lib/legacyUrls.mjs` → spread into `redirects()` in `next.config.mjs` | 44 permanent 301s, old URL → final page, no chains. Matching is case-insensitive |
+| Old-URL redirects | `lib/legacyUrls.mjs` → spread into `redirects()` in `next.config.mjs` | 45 permanent 301s, old URL → final page, no chains. Matching is case-insensitive |
 
 **Option B was chosen** (new clean URLs + 301s), not "keep the old `.php` URLs". Keep the redirects **at least one year**.
 Rewrites were tested as the alternative: they work (incl. query-string via `has`, and a 301 from new→old does not loop), but
@@ -323,9 +323,11 @@ it would mean ~400 hard-coded `href`s, every `canonical`, and the `pathname === 
   (`/test/overview`, `/test/overview`, `/test/instructions`, `/test/examples`) — a guess the SEO owner has not signed off.
 - Old-site content was restored on `/faq` (8 old Q&As in `views/FaqLegacyEntries.jsx`), `/about`, `/colorblindness/interesting-links`
   and `/colorblindness/anomalous-trichromacy`. The other matched pages were **not** diffed against the old site.
-- The Rabin PowerPoint and "Color Blind Essentials" PDF from Interesting Links are now in `public/downloads/`; the old `/includes/fckeditor/.../file/*` URLs 301 to them (44 redirects total).
+- The Rabin PowerPoint and "Color Blind Essentials" PDF from Interesting Links are now in `public/downloads/`; the old `/includes/fckeditor/.../file/*` URLs 301 to them (45 redirects total).
 - The old site (`compare.testingcolorvision.com`) has a wrong-name certificate plus HSTS: normal Chrome gives no "Proceed" link; use incognito.
 - `/app/*` is the React SPA behind nginx; a redirect to `/app/login` only works through the edge, not on a bare Next.js server.
+- The FAQ page lives at `/faqs` (was `/faq`, renamed per SEO feedback; `/faq` and `frequently-asked-questions.php` 301 to it). Meta keywords were removed site-wide; titles/descriptions for several pages were set to the SEO team's exact wording.
+- Old `/v2/login`, `/v2/sign_up`, `/v2/login/forgot` redirect to the SPA routes `/app/login`, `/app/register`, `/app/forgot-password` (routes from `TCV-Frontend/src/router`).
 - Production pages send `s-maxage=31536000`; any CDN/cache in front needs a purge after a redirect or metadata change.
 - No analytics / Search Console tag exists anywhere in this repo.
 - **Not done:** content-parity check of the remaining ~26 matched pages, baseline and monitoring (SEO owns those).
