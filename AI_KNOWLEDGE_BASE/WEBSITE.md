@@ -356,6 +356,32 @@ Notes: the three `/test/credibility/*` sub-pages (`cvtme-evaluation`, `cvtme-tes
 `website-integration`, were not linked from the list — nothing was removed. The 3 product cards in "About Dr.
 Terrace L. Waggoner" keep their indigo number circles (only the citation numbers were restyled).
 
+Later change ([PR #46](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/46), merged): the **Cole 2004**
+entry is commented out in `ARTICLES` because its DOI link does not open the published article. The list now shows
+**7** citations. Uncomment it once a working link is found.
+
+### U.S. Navy validation section on `/test/credibility` (2026-11-30, [PR #47](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/47))
+
+Branch `feat/navy-validation-section`, cut from and PR'd into `website-integration`. Commit `34a1b0b`.
+**Pending merge.**
+
+| Area | File | Change |
+|---|---|---|
+| New section **"U.S. Navy Validation"** (shield-check icon), placed **between** "About Dr. Terrace L. Waggoner" and "Published Research Articles" | `views/TestCredibilityClient.jsx` (2nd object in the `sections` array) | a plain paragraph (the client asked for **no** indigo card/box): "The test has been validated in a study by the U.S. Navy. To review a PDF of the poster, please click here:", then the link **"Preliminary Validation of a Computerized Color Vision Test (PDF) ↗"**. It is styled like "View article" (`theme.hex`, semibold) and opens in a new tab |
+| Poster file | `public/downloads/navy-validation-poster.pdf` (~550 KB) | served at `/downloads/navy-validation-poster.pdf`, next to `color-blind-essentials.pdf` |
+
+Why it has its own section and is not in the citation list: the poster has no DOI and no printed year, and
+`SORTED_ARTICLES` sorts by year and builds every link from the DOI. It also fills the "clinical validation" that the
+page's meta description (`app/test/credibility/page.jsx`) already mentions.
+
+⚠️ **Open with the client:** the poster (CDR Picken, CDR Mann, CAPT Rings, Naval Aerospace Medical Institute
+(NAMI), Pensacola) says **NAMI developed** the "CCVT" and never names Waggoner. Confirm that "The test has been
+validated…" is acceptable wording before release. Key numbers from the poster, in case the client wants a supporting
+line (not on the page now): every one of the 35 color-deficient applicants was correctly identified, confirmed by
+Nagel anomaloscope (p < 0.001). Sensitivity: CCVT 1.00, anomaloscope 1.00, Ishihara 0.80, FALANT 0.52.
+The old citation list had a title-only entry with this exact title. Commit `5af1a9f` removed it when it added the
+APA citations above, so this section brings the study back as a link to the PDF.
+
 ⚠️ **Local dev trap (Windows):** starting `yarn dev` from Git Bash (`/d/...`, lowercase drive) makes webpack load
 Next twice (`d:\` vs `D:\`) and every page throws "invariant expected app router to be mounted" from
 `Header.js` `useRouter()`. Start from an uppercase `D:\` path (PowerShell/cmd) and clear `.next`.
