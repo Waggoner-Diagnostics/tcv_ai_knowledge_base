@@ -209,6 +209,9 @@ The scanner has no rule for these and the tests run on SQLite, so this section i
 - [ ] A form that posts to `/api/website-contact` waits out `CONTACT_MIN_FILL_MS` after fetching its
       token — otherwise the server's bot branch returns a fake success and the message is silently lost.
       [WEBSITE.md](../WEBSITE.md#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26)
+- [ ] No email address or `mailto:` added to the site (TCV-37: every contact point is `/contact`,
+      including `lib/legalContent.js` copy, whose `linkify()` no longer links addresses). A change to any
+      `proxy_set_header X-Real-IP` in `nginx.conf` is checked against [WEBSITE.md trap 14](../WEBSITE.md#️-traps).
 
 ## 10. Verification & honesty
 

@@ -114,8 +114,8 @@ server log. Fine for diagnosis, but they run in production too.
 ## Contact Us form — `/api/website-contact` (`ws-690` / TCV-37, 2026-11-26)
 
 TCV-37: **remove every published email address** from the site and replace it with a Contact Us form.
-Branch `ws-690`, cut from `website-integration` (13 commits, 2026-11-26..27). **Pending merge** at the
-time of writing.
+Branch `ws-690`, cut from `website-integration` (15 commits, 2026-11-26..30, last `75fa184`). **Pending
+merge** at the time of writing.
 
 | Piece | File | What it does |
 |---|---|---|
@@ -165,13 +165,31 @@ Review fixes (2026-11-27, `ws-690` review):
   `nodemailer@^7`, `package.json` asked `^7.0.13`). Lockfile re-keyed and the flag restored — see trap 13.
 - The ten new env vars were added to `.env.example`.
 
+Follow-up (2026-11-30, `75fa184` "link update"):
+
+- **Legal pages now point at `/contact` too**, so the TCV-37 open question (below) is closed: the site
+  publishes **no email address anywhere**. `LEGAL_CONTACT_EMAIL` was deleted from `lib/legalLinks.js`.
+  `RefundPolicyBody` ("Send us a message through our Contact Us page…") and `AccessibilityClient`
+  ("Contact form:") use `<Link href="/contact">`. In `lib/legalContent.js` the two Terms sentences that named
+  `sales@waggonerdiagnostics.com` now say "Contact Us page", and `TermsClient`'s `linkify()` turns **every
+  literal `Contact Us`** in the copy into a `/contact` link (it used to turn email addresses into `mailto:`).
+  ⚠️ So any future Terms copy containing the words "Contact Us" becomes a link automatically, and an email
+  address pasted into `legalContent.js` is **no longer** linked — it would render as plain text and
+  quietly break TCV-37.
+- ☠️ **nginx `X-Real-IP` changed for the Next.js API block only**: `$realip_remote_addr` → `$remote_addr`
+  (the post-`real_ip` address). Every other `location` still sends `$realip_remote_addr`. This fixes the
+  "behind a load balancer every visitor shares one bucket" case, but makes the Contact Us rate limit
+  **forgeable when nothing appends to `X-Forwarded-For` in front of this nginx** — see trap 14.
+
 **Emails removed** (TCV-37): every `info@waggonerdiagnostics.com` / `sales@testingcolorvision.com`
 `mailto:` in the footer (text + mail icon), `Pricing.jsx` (Unlimited CTA now `href="/contact"`), every
 info/test sidebar (`Sidebar`, `TestsSidebar`, `ColorblindnessSidebar`, `InfoPageLayout`, the five Advice
 views), `DistributorSignupClient` (link + error string) and `InterestingLinksClient`. The home page's
-`ORG_SCHEMA.contactPoint` swapped `email` for `url: …/contact`. ⚠️ **Still present, deliberately:** the
-legal pages' `sales@waggonerdiagnostics.com` (`lib/legalLinks.js`, `lib/legalContent.js`) — client-supplied
-legal copy; whether TCV-37 covers it is a client decision, not yet made.
+`ORG_SCHEMA.contactPoint` swapped `email` for `url: …/contact`. The legal pages'
+`sales@waggonerdiagnostics.com` (`lib/legalLinks.js`, `lib/legalContent.js`) was at first left as
+client-supplied legal copy, then replaced by `75fa184` (above). ✅ **No email address is published on the
+site** as of `ws-690`. (The SPA's `ContactPage.js` and the backend's `EmailSignature` still carry
+addresses — different repos, out of TCV-37's scope.)
 
 ---
 
@@ -241,7 +259,7 @@ Two upstreams: `nextjs_upstream` → `frontend-next-tcv:3000`, `react_upstream` 
 | `/` | Next.js | `proxy_buffering off`, **required for App Router RSC streaming** |
 
 ☠️ **Adding a file under `app/api/` is a two-repo-file change.** The regex above is a hardcoded list of
-four names. A new route handler that is not added to it falls through to the `/api/` block and is
+five names. A new route handler that is not added to it falls through to the `/api/` block and is
 proxied to **Laravel**, which answers `404` — in production only. Dev works, because there the Next.js
 handler wins by framework precedence and no nginx is involved. The config says so in a comment; believe
 it.
@@ -255,6 +273,11 @@ reach production.
 `X-Forwarded-For` from anywhere**. The file carries its own `# restrict in production` comment, still
 unactioned. The security headers (`X-Frame-Options`, `nosniff`, HSTS, `Referrer-Policy`) are set; the
 **CSP line is commented out**.
+
+⚠️ **`X-Real-IP` is not the same in every block.** The Next.js API regex block sends
+`X-Real-IP $remote_addr` (post-`real_ip`, i.e. taken from `X-Forwarded-For`) since `75fa184` (`ws-690`,
+2026-11-30); every other block still sends `$realip_remote_addr` (the TCP peer). With
+`real_ip_recursive` off, `$remote_addr` is the **last** `X-Forwarded-For` entry. Trap 14.
 
 Access logs are JSON (`json_combined`) and health-check noise is filtered out by a `map` chain — `/health`,
 `/api/health` and any `ELB-HealthChecker` user agent are excluded. So **a missing log line is not
@@ -438,11 +461,11 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
 
 | Route | Files | Notes |
 |---|---|---|
-| `/terms-of-service` | `app/terms-of-service/page.jsx` → `views/TermsClient.jsx`, copy in `lib/legalContent.js` | intro + 18 titled sections; the refund section is rendered from the shared `RefundPolicyBody`. Emails in the copy are auto-linked to `mailto:` by `linkify()` in `TermsClient` |
+| `/terms-of-service` | `app/terms-of-service/page.jsx` → `views/TermsClient.jsx`, copy in `lib/legalContent.js` | intro + 18 titled sections; the refund section is rendered from the shared `RefundPolicyBody`. Every literal "Contact Us" in the copy is auto-linked to `/contact` by `linkify()` in `TermsClient` (until `75fa184` it linked email addresses to `mailto:` instead) |
 | `/refund-policy` | `app/refund-policy/page.jsx` → `views/RefundPolicyClient.jsx` | body is `components/RefundPolicyBody.jsx` (shared with Terms — **edit refund wording there only**) |
 | `/accessibility` | `app/accessibility/page.jsx` → `views/AccessibilityClient.jsx` | "Last Updated: 11 Nov 2026" lives in the sidebar `meta` card, not the heading |
 
-- **One link list:** `lib/legalLinks.js` (`LEGAL_LINKS`, `LEGAL_SIDEBAR`, `LEGAL_CONTACT_EMAIL`) feeds the
+- **One link list:** `lib/legalLinks.js` (`LEGAL_LINKS`, `LEGAL_SIDEBAR`; `LEGAL_CONTACT_EMAIL` was removed by `ws-690`) feeds the
   footer's new **Terms & Policies** column (`components/Footer.jsx`, grid now `lg:grid-cols-5`), the page
   sidebars, and `app/sitemap.js`. Adding a legal page = add it to `LEGAL_LINKS` + create the route.
 - **Renaming/moving a legal route also breaks the SPA checkout** — TCV-Frontend hardcodes these paths in
@@ -456,9 +479,10 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
   widget** is installed — nothing in this repo loads it (only the in-house Vision Mode panel). The docx email
   `waggonerdiagostics.com` was a typo and is `waggonerdiagnostics.com` here. Terms and Refund show no
   "Last Updated" date.
-- Legal emails are `sales@waggonerdiagnostics.com`. The `sales@testingcolorvision.com` that used to sit in the
-  distributor-signup error string was removed by `ws-690` (TCV-37) — after that branch, the legal pages are the
-  **only** place the site publishes an email address. See [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26).
+- **No legal emails any more.** The legal pages used `sales@waggonerdiagnostics.com` until `ws-690` (TCV-37,
+  `75fa184`, 2026-11-30) replaced every one with a link to `/contact` — Refund Process, Accessibility "Contact
+  form:", and the Terms "Accepted Payment Methods" / "Submissions and Ideas" sentences. After that branch the
+  site publishes **no** email address. See [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26).
 
 ---
 
@@ -494,11 +518,19 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
     get past `yarn.lock` keying `nodemailer@^7` while `package.json` asked `^7.0.13` — so every image then
     resolved its own tree. The fix is `yarn install` locally and committing the re-keyed `yarn.lock`;
     `yarn install --frozen-lockfile` passing locally is the check. Restored in the 2026-11-27 review.
-14. ⚠️ **The Contact Us rate limit is only as good as `X-Real-IP`.** nginx sets it to
-    `$realip_remote_addr` — the TCP peer, so a client cannot spoof it. But if a load balancer or CDN ever
-    sits in front of this nginx, every visitor shares the LB's address and the whole site gets **5 messages
-    per 10 minutes**. The real fix is narrowing `set_real_ip_from` ([S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert))
-    and then keying on the post-realip address. Not yet confirmed what fronts production.
+14. ☠️ **The Contact Us rate limit is only as good as `X-Real-IP`, and that header changed.** Until
+    `75fa184` (2026-11-30) nginx set it to `$realip_remote_addr` — the TCP peer: unspoofable, but behind a
+    load balancer every visitor shared one bucket (**5 messages per 10 minutes for the whole site**).
+    `75fa184` switched the Next.js API block to `$remote_addr`, the post-`real_ip` address. Because
+    `set_real_ip_from 0.0.0.0/0` still trusts everyone and `real_ip_recursive` is off, that is the **last
+    `X-Forwarded-For` entry**:
+    - **An LB/CDN that appends the client IP** in front → correct per-visitor key. ✅
+    - **Nothing in front (nginx is the internet edge)**, or an LB that passes the header through → the
+      client writes `X-Forwarded-For` itself, so a bot rotating that header gets a fresh bucket per request
+      and the limit is **bypassed**. Honeypot, time token and validation still apply.
+    Which case production is in is still not confirmed. The real fix is unchanged: narrow
+    `set_real_ip_from` to the LB's range ([S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert)).
+    Once that is done `$remote_addr` is the right key in both cases.
 
 ---
 
