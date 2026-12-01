@@ -66,6 +66,9 @@ toast now shows that friendlier one instead. An improvement, not a regression to
 - **The SPA cannot branch on status.** `src/services/errorHandler.js` shows a generic popup for 500s;
   there is no way for it to render "not found" correctly.
 - **Rate limiting is invisible.** A throttled `POST api/contact` returns 500, so a client cannot back off.
+  ⭐ The one exception is the WS-698 enterprise enquiry limit, which returns a real **429** / **409** with an
+  `error_code` (`enterprise_enquiry_limit`, `enterprise_enquiry_in_progress`) the SPA branches on — via the new
+  `HttpStatus::TOO_MANY_REQUESTS` and `ApiResponse::error(..., $errorCode)`.
 
 ### The information leak
 Outside `production` the response carries `$exception->getMessage()`, plus the **entire stack trace**
