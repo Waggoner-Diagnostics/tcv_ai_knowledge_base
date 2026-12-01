@@ -12,7 +12,7 @@ work on the project **without rescanning ~82,800 lines across 603 source files**
 | **First generated** | 2026-08-19 |
 | **Code state at sync** | `TCV-Backend` `9082ae22` (incl. PR #315 `client-unbilled-changes`) · `TCV-Frontend` `9ecbf6b` (incl. PR #445 `client-unbilled-changes`) · `TCV-Website` `4d2c0d4` — all local `develop` (⚠️ `git fetch` failed from the sync shell, so `origin/develop` was **not** re-checked) — generated **2026-10-15**. Routes from the ⚠️ **AST parser**, not `artisan route:list` (no backend `vendor/`; see [the sync note](#what-the-2026-10-15-sync-changed)). Anything merged to `develop` after these SHAs is not here. |
 | **Backend scale** | 255 classes/interfaces/traits · 1356 methods · 171 API endpoints · 55 tables · 163 migrations · suite **not re-run at this sync** (last measured ☠️ **1398 passed / 3 failed** on `a5938b2e`: 1 real stale `ws-401` test + 2 environmental) — see [TESTING.md](TESTING.md#-develop-is-red-since-2026-09-22-one-stale-ws-401-test) |
-| **Client scale** | 65 top-level routes · 45 Redux slices (SPA) · 32 marketing pages (website) |
+| **Client scale** | 65 top-level routes · 45 Redux slices (SPA) · 38 marketing pages (website) |
 
 > **Check freshness before trusting prose.** Compare the SHAs above with `git -C <repo> rev-parse --short HEAD`.
 > If they differ, the generated indexes may be stale — re-run the generator (see [Regenerating](#regenerating)).

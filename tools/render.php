@@ -440,12 +440,19 @@ if ($clients) {
             . (count($c['sites']) > 1 ? ' _(+' . (count($c['sites']) - 1) . ')_' : '') . " |\n";
     }
 
+    $proxyCount = count(array_filter($wb['api_routes'], fn($r) => !empty($r['proxies'])));
     $o .= "\n---\n\n## TCV-Website proxy routes\n\n"
-        . "The marketing site never calls the API from the browser. Four Next.js **server** routes forward to\n"
-        . "the backend, so the browser only ever talks to the website's own origin.\n\n"
+        . "The marketing site never calls the API from the browser. {$proxyCount} Next.js **server** routes forward to\n"
+        . "the backend, so the browser only ever talks to the website's own origin. A route with no\n"
+        . "`targetUrl` is handled entirely inside Next.js (e.g. `/api/website-contact` sends mail itself) and\n"
+        . "is listed as _not a proxy_ rather than as drift.\n\n"
         . "| Website route | Methods | Forwards to | Backend route exists? |\n|---|---|---|---|\n";
     foreach ($wb['api_routes'] as $r) {
-        foreach ($r['proxies'] ?: [''] as $target) {
+        if (empty($r['proxies'])) {
+            $o .= "| `{$r['route']}` | " . implode(', ', $r['methods']) . " | — | _not a proxy_ |\n";
+            continue;
+        }
+        foreach ($r['proxies'] as $target) {
             $key    = normKey($target);
             $verb   = $r['methods'][0] ?? 'GET';
             $exists = isset($normBackend[$verb . ' ' . $key]) ? '✅ `' . $normBackend[$verb . ' ' . $key]['id'] . '`' : '❌ **none**';

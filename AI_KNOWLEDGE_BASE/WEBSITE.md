@@ -5,11 +5,11 @@
 | | |
 |---|---|
 | Stack | Next.js 15 (App Router) · React 19 · Tailwind CSS 4 (`@tailwindcss/postcss`) · GSAP 3 (ScrollTrigger + ScrollSmoother) |
-| Scale | 95 source files · ~10k lines · 32 marketing pages · 3 layouts · 5 server API routes · 26 client views |
+| Scale | 112 source files · 38 marketing pages · 3 layouts · 6 server API routes (5 proxies + the Contact Us mailer) · 31 client views — counts as of `ws-690`, 2026-11-27 |
 | Package manager | **yarn** — `package-lock.json` was deleted on 2026-08-26, so `yarn.lock` is now the only lockfile |
 | Ports | dev `3001`, start `3001` (the SPA runs on `3000`) — ⚠️ **but the deployed container listens on `3000`**, see [Deployment](#deployment--docker-nginx-and-two-github-workflows) |
 | Build | `output: 'standalone'`, Turbopack root pinned to the repo |
-| Env | **`API_URL`** (server-side only, no `NEXT_PUBLIC_` prefix) · **`NEXT_PUBLIC_DASHBOARD_URL`** (client, used by `Pricing.jsx`). Both are documented in `.env.example`, added 2026-08-26 |
+| Env | **`API_URL`** (server-side only, no `NEXT_PUBLIC_` prefix) · **`NEXT_PUBLIC_DASHBOARD_URL`** (client, used by `Pricing.jsx`). Both are documented in `.env.example`, added 2026-08-26 · since `ws-690`: **`CONTACT_TO_EMAIL`**, **`CONTACT_FORM_SECRET`**, **`MAIL_HOST/PORT/ENCRYPTION/USERNAME/PASSWORD/FROM_ADDRESS/FROM_NAME`**, `MAIL_DEBUG` — all server-only, see [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26) |
 | Deploys as | Docker image → ECR → `docker compose` on a self-hosted runner, behind **this repo's own `nginx.conf`** |
 
 Generated view: [INDEXES/WEBSITE_ROUTE_INDEX.md](INDEXES/WEBSITE_ROUTE_INDEX.md)
@@ -46,7 +46,8 @@ caught up.
 
 The repo ships its own `CLAUDE.md`. **The "no API routes, static content only" claim was corrected on
 2026-08-26** — it describes the proxy routes accurately, though it predates the fifth
-(`/api/distributor-enquiry`). Two caveats remain: it points at
+(`/api/distributor-enquiry`) and the sixth, `/api/website-contact` (`ws-690`), which is **not a proxy at
+all** — its "every API route proxies to TCV-Backend" framing is now wrong. Two caveats remain: it points at
 `../docs/07-website.md`, a **legacy doc set outside this KB** that nothing here maintains, and it is
 still not the authority. Trust this page.
 
@@ -110,6 +111,88 @@ server log. Fine for diagnosis, but they run in production too.
 
 ---
 
+## Contact Us form — `/api/website-contact` (`ws-690` / TCV-37, 2026-11-26)
+
+TCV-37: **remove every published email address** from the site and replace it with a Contact Us form.
+Branch `ws-690`, cut from `website-integration` (15 commits, 2026-11-26..30, last `75fa184`). **Pending
+merge** at the time of writing.
+
+| Piece | File | What it does |
+|---|---|---|
+| Page | `app/contact/page.jsx` → `views/ContactClient.jsx` | name · email · phone (opt) · organization (opt) · topic (select) · message (≤1500); "Get in Touch" card with phone + socials. In `app/sitemap.js`, the header nav (desktop + drawer), and the footer |
+| Shared rules | `lib/contactForm.js` | `CONTACT_TOPICS`, `CONTACT_LIMITS`, `CONTACT_MIN_FILL_MS`, `HONEYPOT_FIELD`, `validateContact()` — imported by **both** the form and the route, so browser and server validate identically. Ships to the browser: never put the recipient here |
+| Route | `app/api/website-contact/route.js` | `GET` → `{ token }`; `POST` → validates and sends **one email over SMTP with `nodemailer`** to `CONTACT_TO_EMAIL`, `Reply-To` = the visitor |
+
+⭐ **It is not a proxy.** Unlike the other five routes it never touches `API_URL` or TCV-Backend — it is a
+**separate mail path** from the backend's four `Mail::` sites, and nothing is stored anywhere. The
+generated [CONTRACT_DRIFT.md](INDEXES/CONTRACT_DRIFT.md#tcv-website-proxy-routes) lists it as _not a proxy_
+(`tools/render.php` was taught that on 2026-11-27; before, a route with no `targetUrl` rendered as
+"❌ none").
+
+☠️ **Why the odd name.** `/api/contact` on this domain already belongs to Laravel
+(`ContactController@submit` → HubSpot, `throttle:10,1` — the SPA's Contact page). The website's nginx is
+the edge for both, so a Next.js `app/api/contact` would have to steal that path from the SPA. `9cfe9f3`
+renamed it to `website-contact` and added it to the nginx regex `location`
+([nginx section](#nginxconf--the-website-is-the-edge-and-the-routing-order-is-load-bearing)). **Do not
+rename it back.**
+
+**Spam protection, in order** (`POST`):
+
+1. **Honeypot** — a hidden `website` field; if filled, a fake `200 "Message sent."` and nothing is sent.
+2. **Signed time token** — `GET` issues `<issuedAt>.<HMAC-SHA256(issuedAt, CONTACT_FORM_SECRET)>`. Valid
+   for 2 h; a submission **sooner than 3 s** (`CONTACT_MIN_FILL_MS`) after issue gets the **same fake
+   success** and is dropped. Bad/expired → `400` (the form refetches a token).
+3. **Rate limit** — 5 per IP per 10 min, **in-memory per Node process** (resets on restart, not shared
+   across replicas). `429` when hit. Keys on `X-Real-IP` — see the trap below.
+4. **Validation** — `validateContact()` again server-side, plus ≤3 links in the message. `422` with
+   `{ errors: { field: msg } }`, which the form maps back onto its fields.
+
+Mail: `MAIL_ENCRYPTION=tls` → STARTTLS (587), `ssl` → implicit TLS (465); same variable names as
+TCV-Backend's Laravel mail config (`2a0e945` switched from `SMTP_*`). Subject is `Testing Color Vision -
+Contact Us`, matching the prefix the backend's `PrefixEmailSubject` listener stamps. The HTML body copies
+the backend `dynamic-template` look and **escapes every visitor value**; header values are forced onto
+one line. `MAIL_DEBUG=true` logs the SMTP conversation. In **dev with no `MAIL_HOST`** the email is printed
+to the console instead; in **production** a missing `CONTACT_TO_EMAIL` / `MAIL_HOST` / `MAIL_FROM_ADDRESS`
+is a `500`, and an SMTP failure a `502` with the SMTP reply logged.
+
+Review fixes (2026-11-27, `ws-690` review):
+
+- ☠️ **Silent message loss** — when the token fetch on page load failed, or on a retry after a `400`, the
+  form fetched a fresh token *at submit time* and posted at once — under 3 s, so the server's bot branch
+  returned a fake success and the visitor's message vanished. `ContactClient` now records when its token
+  arrived and waits out `CONTACT_MIN_FILL_MS` before posting. **Any client of this route must do the same.**
+- `Dockerfile` had dropped `--frozen-lockfile` to get past a lockfile mismatch (`yarn.lock` keyed
+  `nodemailer@^7`, `package.json` asked `^7.0.13`). Lockfile re-keyed and the flag restored — see trap 13.
+- The ten new env vars were added to `.env.example`.
+
+Follow-up (2026-11-30, `75fa184` "link update"):
+
+- **Legal pages now point at `/contact` too**, so the TCV-37 open question (below) is closed: the site
+  publishes **no email address anywhere**. `LEGAL_CONTACT_EMAIL` was deleted from `lib/legalLinks.js`.
+  `RefundPolicyBody` ("Send us a message through our Contact Us page…") and `AccessibilityClient`
+  ("Contact form:") use `<Link href="/contact">`. In `lib/legalContent.js` the two Terms sentences that named
+  `sales@waggonerdiagnostics.com` now say "Contact Us page", and `TermsClient`'s `linkify()` turns **every
+  literal `Contact Us`** in the copy into a `/contact` link (it used to turn email addresses into `mailto:`).
+  ⚠️ So any future Terms copy containing the words "Contact Us" becomes a link automatically, and an email
+  address pasted into `legalContent.js` is **no longer** linked — it would render as plain text and
+  quietly break TCV-37.
+- ☠️ **nginx `X-Real-IP` changed for the Next.js API block only**: `$realip_remote_addr` → `$remote_addr`
+  (the post-`real_ip` address). Every other `location` still sends `$realip_remote_addr`. This fixes the
+  "behind a load balancer every visitor shares one bucket" case, but makes the Contact Us rate limit
+  **forgeable when nothing appends to `X-Forwarded-For` in front of this nginx** — see trap 14.
+
+**Emails removed** (TCV-37): every `info@waggonerdiagnostics.com` / `sales@testingcolorvision.com`
+`mailto:` in the footer (text + mail icon), `Pricing.jsx` (Unlimited CTA now `href="/contact"`), every
+info/test sidebar (`Sidebar`, `TestsSidebar`, `ColorblindnessSidebar`, `InfoPageLayout`, the five Advice
+views), `DistributorSignupClient` (link + error string) and `InterestingLinksClient`. The home page's
+`ORG_SCHEMA.contactPoint` swapped `email` for `url: …/contact`. The legal pages'
+`sales@waggonerdiagnostics.com` (`lib/legalLinks.js`, `lib/legalContent.js`) was at first left as
+client-supplied legal copy, then replaced by `75fa184` (above). ✅ **No email address is published on the
+site** as of `ws-690`. (The SPA's `ContactPage.js` and the backend's `EmailSignature` still carry
+addresses — different repos, out of TCV-37's scope.)
+
+---
+
 ## Dev-only rewrites
 
 `next.config.mjs` adds rewrites **only when `NODE_ENV === 'development'`**:
@@ -168,7 +251,7 @@ Two upstreams: `nextjs_upstream` → `frontend-next-tcv:3000`, `react_upstream` 
 
 | Match | Goes to | Why it is where it is |
 |---|---|---|
-| `~ ^/api/(auth\|register\|countries\|logout)(/\|$)` | **Next.js** | a regex, so it beats the `/api/` prefix block |
+| `~ ^/api/(auth\|register\|countries\|logout\|website-contact)(/\|$)` | **Next.js** | a regex, so it beats the `/api/` prefix block. `website-contact` added by `ws-690` |
 | `/api/` | React nginx → Laravel | everything else |
 | `/app` | React nginx | the SPA |
 | `/images/` | Next.js, **`404` → `@images_fallback`** → React nginx | marketing images live in Next's `/public`; backend-served ones do not |
@@ -176,15 +259,25 @@ Two upstreams: `nextjs_upstream` → `frontend-next-tcv:3000`, `react_upstream` 
 | `/` | Next.js | `proxy_buffering off`, **required for App Router RSC streaming** |
 
 ☠️ **Adding a file under `app/api/` is a two-repo-file change.** The regex above is a hardcoded list of
-four names. A new route handler that is not added to it falls through to the `/api/` block and is
+five names. A new route handler that is not added to it falls through to the `/api/` block and is
 proxied to **Laravel**, which answers `404` — in production only. Dev works, because there the Next.js
 handler wins by framework precedence and no nginx is involved. The config says so in a comment; believe
 it.
+
+⚠️ **`distributor-enquiry` is not in the regex** (still true on `ws-690`). It does not 404 only by luck:
+Laravel has the **same path** (`API-032`), so in production the browser's request skips the Next.js
+proxy and hits the backend directly. Harmless today; a change made to the Next.js proxy alone will not
+reach production.
 
 ⚠️ `set_real_ip_from 0.0.0.0/0` with `real_ip_header X-Forwarded-For` **trusts a client-supplied
 `X-Forwarded-For` from anywhere**. The file carries its own `# restrict in production` comment, still
 unactioned. The security headers (`X-Frame-Options`, `nosniff`, HSTS, `Referrer-Policy`) are set; the
 **CSP line is commented out**.
+
+⚠️ **`X-Real-IP` is not the same in every block.** The Next.js API regex block sends
+`X-Real-IP $remote_addr` (post-`real_ip`, i.e. taken from `X-Forwarded-For`) since `75fa184` (`ws-690`,
+2026-11-30); every other block still sends `$realip_remote_addr` (the TCP peer). With
+`real_ip_recursive` off, `$remote_addr` is the **last** `X-Forwarded-For` entry. Trap 14.
 
 Access logs are JSON (`json_combined`) and health-check noise is filtered out by a `map` chain — `/health`,
 `/api/health` and any `ELB-HealthChecker` user agent are excluded. So **a missing log line is not
@@ -423,11 +516,11 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
 
 | Route | Files | Notes |
 |---|---|---|
-| `/terms-of-service` | `app/terms-of-service/page.jsx` → `views/TermsClient.jsx`, copy in `lib/legalContent.js` | intro + 18 titled sections; the refund section is rendered from the shared `RefundPolicyBody`. Emails in the copy are auto-linked to `mailto:` by `linkify()` in `TermsClient` |
+| `/terms-of-service` | `app/terms-of-service/page.jsx` → `views/TermsClient.jsx`, copy in `lib/legalContent.js` | intro + 18 titled sections; the refund section is rendered from the shared `RefundPolicyBody`. Every literal "Contact Us" in the copy is auto-linked to `/contact` by `linkify()` in `TermsClient` (until `75fa184` it linked email addresses to `mailto:` instead) |
 | `/refund-policy` | `app/refund-policy/page.jsx` → `views/RefundPolicyClient.jsx` | body is `components/RefundPolicyBody.jsx` (shared with Terms — **edit refund wording there only**) |
 | `/accessibility` | `app/accessibility/page.jsx` → `views/AccessibilityClient.jsx` | "Last Updated: 11 Nov 2026" lives in the sidebar `meta` card, not the heading |
 
-- **One link list:** `lib/legalLinks.js` (`LEGAL_LINKS`, `LEGAL_SIDEBAR`, `LEGAL_CONTACT_EMAIL`) feeds the
+- **One link list:** `lib/legalLinks.js` (`LEGAL_LINKS`, `LEGAL_SIDEBAR`; `LEGAL_CONTACT_EMAIL` was removed by `ws-690`) feeds the
   footer's new **Terms & Policies** column (`components/Footer.jsx`, grid now `lg:grid-cols-5`), the page
   sidebars, and `app/sitemap.js`. Adding a legal page = add it to `LEGAL_LINKS` + create the route.
 - **Renaming/moving a legal route also breaks the SPA checkout** — TCV-Frontend hardcodes these paths in
@@ -441,14 +534,17 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
   widget** is installed — nothing in this repo loads it (only the in-house Vision Mode panel). The docx email
   `waggonerdiagostics.com` was a typo and is `waggonerdiagnostics.com` here. Terms and Refund show no
   "Last Updated" date.
-- Legal emails are `sales@waggonerdiagnostics.com`; the one plain-text email left on the site is
-  `sales@testingcolorvision.com` inside the distributor-signup error string (`DistributorSignupClient.jsx:33`).
+- **No legal emails any more.** The legal pages used `sales@waggonerdiagnostics.com` until `ws-690` (TCV-37,
+  `75fa184`, 2026-11-30) replaced every one with a link to `/contact` — Refund Process, Accessibility "Contact
+  form:", and the Terms "Accepted Payment Methods" / "Submissions and Ideas" sentences. After that branch the
+  site publishes **no** email address. See [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26).
 
 ---
 
 ## ☠️ Traps
 
-1. **The repo's own `CLAUDE.md` says there are no API routes.** There are four.
+1. **The repo's own `CLAUDE.md` undercounts the API routes.** It lists four proxies; there are six routes —
+   five proxies plus `/api/website-contact`, which proxies nothing (`ws-690`).
 2. **`'use client'` belongs in `/views`, never in `/app`.** The route index flags violations.
 3. **Rewrites are dev-only.** Production routing lives in nginx — **this repo's own `nginx.conf` since
    `49571b1`**, no longer the SPA's. The two are separate copies of one routing decision.
@@ -457,13 +553,14 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
    stray, unread `NEXT_PUBLIC_API_URL`; delete it rather than wiring it up.
 5. **Theme colours must be inline styles.** Tailwind cannot compile a runtime value; a `bg-[${hex}]`
    will not exist in the built CSS.
-6. **Both `yarn.lock` and `package-lock.json` are committed.** Use yarn; npm will produce a divergent
-   tree.
+6. **Use yarn.** `package-lock.json` was deleted on 2026-08-26 (re-checked on `ws-690`: still gone); npm
+   would produce a divergent tree and recreate it.
 7. **This site and the SPA are separate deployments** on separate ports. A "login is broken" report may
    belong to either — check whether the failure is at `/api/auth` (here) or after redirect to `/app`
    (there). **This site's nginx is now in front of both**, so it is also the first place to look.
 8. ☠️ **A new file under `app/api/` needs a matching name in `nginx.conf`'s regex `location`** or it
-   404s in production while working perfectly in dev. Four names are hardcoded there today.
+   404s in production while working perfectly in dev. Five names are hardcoded there since `ws-690`
+   (`website-contact` added; `distributor-enquiry` is absent and only works because Laravel has the same path).
 9. ☠️ **`NEXT_PUBLIC_*` values are frozen at image-build time.** Changing one and redeploying the same
    image does nothing. Only `API_URL` and friends are live at runtime through compose.
 10. ⚠️ **The deployed container listens on `3000`, not `3001`.** `3001` is a dev-only convention that
@@ -472,6 +569,23 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
     Instructions page's pass threshold is now `23 of the 25` (TCV-10). See the plate-count section.
 12. ☠️ **`AuthModal`'s top gradient strip is a *background*, not a child element** — `ws-website-373`
     (2026-09-09, merged as PR #7 `05e66ce`, on `develop` via `4d2c0d4`). See below; do not "simplify" it back into a child `<div>`.
+13. ☠️ **Never drop `--frozen-lockfile` from the `Dockerfile` to get a build through.** `ws-690` did, to
+    get past `yarn.lock` keying `nodemailer@^7` while `package.json` asked `^7.0.13` — so every image then
+    resolved its own tree. The fix is `yarn install` locally and committing the re-keyed `yarn.lock`;
+    `yarn install --frozen-lockfile` passing locally is the check. Restored in the 2026-11-27 review.
+14. ☠️ **The Contact Us rate limit is only as good as `X-Real-IP`, and that header changed.** Until
+    `75fa184` (2026-11-30) nginx set it to `$realip_remote_addr` — the TCP peer: unspoofable, but behind a
+    load balancer every visitor shared one bucket (**5 messages per 10 minutes for the whole site**).
+    `75fa184` switched the Next.js API block to `$remote_addr`, the post-`real_ip` address. Because
+    `set_real_ip_from 0.0.0.0/0` still trusts everyone and `real_ip_recursive` is off, that is the **last
+    `X-Forwarded-For` entry**:
+    - **An LB/CDN that appends the client IP** in front → correct per-visitor key. ✅
+    - **Nothing in front (nginx is the internet edge)**, or an LB that passes the header through → the
+      client writes `X-Forwarded-For` itself, so a bot rotating that header gets a fresh bucket per request
+      and the limit is **bypassed**. Honeypot, time token and validation still apply.
+    Which case production is in is still not confirmed. The real fix is unchanged: narrow
+    `set_real_ip_from` to the LB's range ([S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert)).
+    Once that is done `$remote_addr` is the right key in both cases.
 
 ---
 

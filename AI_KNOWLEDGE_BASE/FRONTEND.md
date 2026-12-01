@@ -1090,7 +1090,7 @@ Renaming that test in the `tests` table un-hides it here *and* changes its diagn
 UI strings: patient -> Test Taker, Patient ID -> Unique Identifier (optional), Organization -> Integrated Partner,
 Inactive -> Restricted via the shared `StatusBadge` (`misc.js:22`), which **also relabels inactive tests** on the Tests
 list (`testColumns.js:34-36`; `EditTestForm.js:172` still says "Inactive"). `ContactPage.js`: email
-Help@WaggonerDiagnostics.com, phone +1 (949) 396-1694 (no ext); TCV-Website still uses info@waggonerdiagnostics.com.
+Help@WaggonerDiagnostics.com, phone +1 (949) 396-1694 (no ext); TCV-Website used info@waggonerdiagnostics.com until `ws-690` (TCV-37, 2026-11-26) removed every published address in favour of its own `/contact` form ([WEBSITE.md](WEBSITE.md#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26)) — which is **not** this `ContactPage.js` and does not go through HubSpot.
 `Admin.js` stops passing `onLoginAsUser` (the column renders Log-in-as only when passed, `userManagementColumns.js:125-135`).
 ☠️ Manage Credits was deleted from the shared `userManagementColumns.js` itself, so the customer `Users.js` page lost it
 too; `Users.js:142-145` `handleAddCredits` is dead ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md)). `organisationColumns.js`
