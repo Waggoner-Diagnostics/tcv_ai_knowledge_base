@@ -258,7 +258,7 @@ Two React contexts, no Redux/Zustand:
 
 | Context | Purpose |
 |---|---|
-| `ThemeContext` | 6 preset colour themes; components read `theme.hex` / `.bg` / `.hover` / `.text` and apply them as **inline styles** (values are runtime-dynamic, so Tailwind classes can't express them) |
+| `ThemeContext` | Single fixed brand theme `BRAND_THEME` (Logo Blue `#1450a0`; the header theme picker was removed in WS-706); components read `theme.hex` / `.bg` / `.hoverBg` / `.text` / `.hoverText` and apply them as **inline styles**, keeping the brand colour defined in one place |
 | `CVDContext` | The colour-vision-deficiency simulator — `CVD_CONDITIONS`, `CVD_SEVERITIES`, `CONDITION_TO_TAB` |
 
 `SmoothScrollProvider` wraps content with GSAP ScrollSmoother **on desktop only** (disabled via
