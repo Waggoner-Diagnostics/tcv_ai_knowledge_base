@@ -10,9 +10,9 @@ work on the project **without rescanning ~82,800 lines across 603 source files**
 | **Repos covered** | `TCV-Backend` (Laravel 12 API) · `TCV-Frontend` (React 18 SPA) · `TCV-Website` (Next.js 15 marketing site) |
 | **Branches indexed** | `develop` · `develop` · `develop` — ✅ **since 2026-10-13 all three repos are indexed from `develop`**; the website's `website-integration` exception is retired ([WEBSITE.md](WEBSITE.md#branch-state--indexed-from-develop-again-2026-10-13)). ✅ **2026-10-15:** `client-unbilled-changes` (backend PR #315, frontend PR #445 — editable system emails, tabular User Tests report, Super Admin unlimited credits, discount allowlist, terminology) is merged and indexed; every "(uncommitted)" label on it is flipped — see [What the 2026-10-15 sync changed](#what-the-2026-10-15-sync-changed). ✅ **2026-10-13:** the export follow-up (PR #298/#432, `POST` + XLSX), `ws-521` (PR #300/#434), export derived dates (PR #308), patients newest first (PR #310) and the result-close/date-filter fix (frontend PR #441) are merged and indexed — see [What the 2026-10-13 sync changed](#what-the-2026-10-13-sync-changed). ✅ **The three branches this row warned about have all merged** (2026-09-17/18) and are now indexed: `ws-502` (list sort tiebreaks), `ws-480` (credit purchase gate) and `tcv_data_migration` → **`ws-459`** (patient encryption at rest — `INDEXES/` now shows the **post**-encryption shape). `develop` also carries `ws-404`, `ws-449`, every audit-trail follow-up (PRs #238–#245, #250, #251, #261; frontend #384/#386, #391, #393, #398) and `fix/countries-list-update` (PR #265). ✅ **2026-09-23:** `ws-401` round 2 (PRs #252/#276/#278), the `ws-459` compliance dedup (PR #271) and location follow-up (backend PR #282, frontend PR #414) are merged and indexed — see [What the 2026-09-23 sync changed](#what-the-2026-09-23-sync-changed). ✅ **2026-09-29:** `ws-451` free-order checkout (backend PRs #285/#287, frontend PR #416) and the backend half of `ws-459-legacy-location-visible` (PR #284) are merged and indexed — see [What the 2026-09-29 sync changed](#what-the-2026-09-29-sync-changed). ✅ **2026-10-01:** the server-side **patient CSV export** (backend PR #291, frontend PR #420) is merged and indexed — see [What the 2026-10-01 sync changed](#what-the-2026-10-01-sync-changed). ⏳ Still unmerged: frontend `ws-459-legacy-location-visible` (`c1dd22a`) and backend `ws-401-stale-template-test` (`b2541667`) — ☠️ **neither commit exists on `origin`** (checked 2026-10-13); both were local to the machine the KB was first built on and must be redone. |
 | **First generated** | 2026-08-19 |
-| **Code state at sync** | `TCV-Backend` `a5938b2e` (develop) · `TCV-Frontend` `308fe7a` (develop) · `TCV-Website` `6dc5223` (website-integration, **not re-indexed** — carried over from 2026-09-29) — generated **2026-10-01**. Anything merged to `develop` after `a5938b2e` / `308fe7a` is not here. |
-| **Backend scale** | 254 classes/interfaces/traits · 1342 methods · 171 API endpoints · 55 tables · 161 migrations · suite ☠️ **1398 passed / 3 failed** on `a5938b2e` (1 real stale `ws-401` test + 2 environmental) — see [TESTING.md](TESTING.md#-develop-is-red-since-2026-09-22-one-stale-ws-401-test) |
-| **Client scale** | 65 top-level routes · 45 Redux slices (SPA) · 32 marketing pages (website) |
+| **Code state at sync** | `TCV-Backend` `9082ae22` (incl. PR #315 `client-unbilled-changes`) · `TCV-Frontend` `9ecbf6b` (incl. PR #445 `client-unbilled-changes`) · `TCV-Website` `4d2c0d4` — all local `develop` (⚠️ `git fetch` failed from the sync shell, so `origin/develop` was **not** re-checked) — generated **2026-10-15**. Routes from the ⚠️ **AST parser**, not `artisan route:list` (no backend `vendor/`; see [the sync note](#what-the-2026-10-15-sync-changed)). Anything merged to `develop` after these SHAs is not here. |
+| **Backend scale** | 255 classes/interfaces/traits · 1356 methods · 171 API endpoints · 55 tables · 163 migrations · suite **not re-run at this sync** (last measured ☠️ **1398 passed / 3 failed** on `a5938b2e`: 1 real stale `ws-401` test + 2 environmental) — see [TESTING.md](TESTING.md#-develop-is-red-since-2026-09-22-one-stale-ws-401-test) |
+| **Client scale** | 65 top-level routes · 45 Redux slices (SPA) · 38 marketing pages (website) |
 
 > **Check freshness before trusting prose.** Compare the SHAs above with `git -C <repo> rev-parse --short HEAD`.
 > If they differ, the generated indexes may be stale — re-run the generator (see [Regenerating](#regenerating)).
@@ -796,13 +796,13 @@ before writing code.
 ### Indexes — generated, never hand-edited
 | Index | Rows |
 |---|---|
-| [API_ENDPOINT_INDEX.md](INDEXES/API_ENDPOINT_INDEX.md) | 163 — ⚠️ **excludes `api/qa/*`**, see [S-20](SECURITY.md#s-20--the-qa-automation-endpoints-are-an-account-takeover-surface-gated-only-by-app_env) |
+| [API_ENDPOINT_INDEX.md](INDEXES/API_ENDPOINT_INDEX.md) | 166 — ⚠️ **excludes `api/qa/*`**, see [S-20](SECURITY.md#s-20--the-qa-automation-endpoints-are-an-account-takeover-surface-gated-only-by-app_env) |
 | [PUBLIC_ROUTE_AUDIT.md](INDEXES/PUBLIC_ROUTE_AUDIT.md) | **18 public** (non-QA environment) |
-| [CLASS_INDEX.md](INDEXES/CLASS_INDEX.md) | 210 |
-| [METHOD_INDEX.md](INDEXES/METHOD_INDEX.md) | 903 |
-| [MODEL_INDEX.md](INDEXES/MODEL_INDEX.md) | 41 |
-| [DATABASE_TABLE_INDEX.md](INDEXES/DATABASE_TABLE_INDEX.md) | 53 — ⚠️ its "dropped later" footnotes include `down()`-only drops ([HOW_TO_REGENERATE](GUIDES/HOW_TO_REGENERATE.md)) |
-| [FILE_INDEX.md](INDEXES/FILE_INDEX.md) | 210 |
+| [CLASS_INDEX.md](INDEXES/CLASS_INDEX.md) | 250 |
+| [METHOD_INDEX.md](INDEXES/METHOD_INDEX.md) | 1314 |
+| [MODEL_INDEX.md](INDEXES/MODEL_INDEX.md) | 42 |
+| [DATABASE_TABLE_INDEX.md](INDEXES/DATABASE_TABLE_INDEX.md) | 55 — ⚠️ its "dropped later" footnotes include `down()`-only drops ([HOW_TO_REGENERATE](GUIDES/HOW_TO_REGENERATE.md)) |
+| [FILE_INDEX.md](INDEXES/FILE_INDEX.md) | 250 |
 | [EVENT_INDEX.md](INDEXES/EVENT_INDEX.md) | dispatch + listen sites |
 | [CONSTANTS.md](INDEXES/CONSTANTS.md) · [FUNCTION_INDEX.md](INDEXES/FUNCTION_INDEX.md) · [ENUM_INDEX.md](INDEXES/ENUM_INDEX.md) | |
 | [FRONTEND_ROUTE_INDEX.md](INDEXES/FRONTEND_ROUTE_INDEX.md) | SPA routes **+ role-gating drift** |

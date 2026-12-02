@@ -66,6 +66,9 @@ toast now shows that friendlier one instead. An improvement, not a regression to
 - **The SPA cannot branch on status.** `src/services/errorHandler.js` shows a generic popup for 500s;
   there is no way for it to render "not found" correctly.
 - **Rate limiting is invisible.** A throttled `POST api/contact` returns 500, so a client cannot back off.
+  ⭐ The one exception is the WS-698 enterprise enquiry limit, which returns a real **429** / **409** with an
+  `error_code` (`enterprise_enquiry_limit`, `enterprise_enquiry_in_progress`) the SPA branches on — via the new
+  `HttpStatus::TOO_MANY_REQUESTS` and `ApiResponse::error(..., $errorCode)`.
 
 ### The information leak
 Outside `production` the response carries `$exception->getMessage()`, plus the **entire stack trace**
@@ -102,7 +105,7 @@ the response, not in the response.
 | Source | Shape |
 |---|---|
 | `ApiResponse::success()` | `{success, status_code, message, data?}` |
-| `ApiResponse::error()` | `{success, status_code, message, errors?}` |
+| `ApiResponse::error()` | `{success, status_code, message, error_code?, errors?}` — `error_code` via the optional 5th argument (WS-692; e.g. `TEST_IN_PROGRESS`, `INVITATION_CANCELLED`, `TEST_COMPLETED`; WS-692 follow-up: `LMS_MANAGED_TEST`, `RESEND_COOLDOWN`, `RESEND_IN_FLIGHT`, `INVITATION_ALREADY_STARTED`; 2026-11-27: `TEST_COMPLETED` / `TEST_CANCELLED` from Resend and Revoke, and `check-validity` adds `INVITATION_NOT_FOUND`, `INVITATION_CANCELLED`, `TEST_COMPLETED`, `INVITATION_EXPIRED`) |
 | `Handler` (auth) | `{success, message}` — **no `status_code`** |
 | `Handler` (validation) | `{success, message, errors}` — **no `status_code`** |
 | `AuthController::login()` | `{access_token, token_type, user}` or `{status, message, has_existing_token}` |
@@ -116,7 +119,9 @@ Eight shapes. A client cannot key on one field. The SPA copes by checking severa
 — do not add a ninth.
 
 > ⚠️ **The `error_type` family is the one place "just use `ApiResponse`" is wrong.** Five responses put
-> `error_type` at the **top level** — `FlexibleAuthMiddleware` (`session_expired`, `session_superseded`)
+> `error_type` at the **top level** — `FlexibleAuthMiddleware` (`session_expired`, `session_superseded`;
+> `session_expired` also covers a session ended by an invitation **cancel**, so the taker-facing text must
+> not claim a reason or duration — see [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#what-the-test-taker-sees-when-an-invitation-is-cancelled-mid-flow))
 > and `TestResumeController` (`token_invalid`, `token_expired`, and `test_completed` on
 > `tcv-backend-codefix`). `ApiResponse::error()` has no slot for it: anything extra lands under `errors`,
 > so converting these moves the field to `data.errors.error_type` and silently breaks

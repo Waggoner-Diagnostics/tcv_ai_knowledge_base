@@ -185,6 +185,13 @@ always **1 credit**, even for a both-eyes (two-row) test, because a monocular pa
 `revokeCredit()` also sets every test in the group to `abandoned` and expires the invitation so the
 patient's link stops working.
 
+**WS-692 (PRs TCV-Backend #382 / TCV-Frontend #499, merged to `develop`):** neither refund path runs once
+the taker has **started** the test (`PatientTest::groupIsInProgress()`): `revokeCredit()` → 422 `TEST_IN_PROGRESS`,
+`cancelUnregisteredInvitation()` → 409 `TEST_IN_PROGRESS`. Since every new test is created `inprogress` with its plates,
+`revokeCredit()` now effectively refunds only **migrated no-plates** tests. 📌 Signed off: a started Send Test / LMS test
+whose link expires unfinished keeps its credit consumed; since 2026-11-26 the account can Resend it for 7 more days
+on the same credit (no charge, no refund). Details: [INVITATION_CONTEXT](INVITATION_CONTEXT.md#in-progress-tests-no-revoke--resend-resume-for-in-office--ws-692-2026-11-25).
+
 **`ws-402` (merged 2026-09-07) adds provenance to that refund row.** Both methods now call
 `Credits::traceConsumedOrigin($user, $eventType, $candidateRefIds)` before granting the refund, and store
 the result as the new row's `original_source`. `traceConsumedOrigin()` replays FIFO history — it never
@@ -479,14 +486,13 @@ lengthening `POLL_INTERVAL_MS` only trades freshness away.
 
 `Credits::ensureUnlimitedForSuperAdmin()` grants an `is_unlimited_credit` row; called from
 `UserController::store` and `SuperAdminSeeder`; migration `2026_10_12_000001_backfill_unlimited_credits_for_super_admins.php`
-backfills existing Super Admins. Known gap: `DELETE api/credits/{id}` can still revoke it. (The earlier gap "promotion via `UserController::update` does not grant it" is **closed**, see below.) SPA: Manage Credits
-and "Log in as user" icons removed from the `Admin.js` (Super Admin) screen only (`userManagementColumns.js` is shared with `Users.js`;
-each icon renders only if its handler is passed: `Admin.js` passes neither `onAddCredits` nor `onLoginAsUser`, `Users.js` passes both,
-so regular users keep Manage Credits). Wording: "Credits" in page text (website "Test Credits" -> "Credits"), **except** the user-panel nav item in
-`src/pages/UserPannel/Header/Header.js` (`NAV_ITEMS`), which reads "Test Credits" since Frontend `fd48cdb` (2026-10-26).
-QA flagged the C1 wording as unresolved ("Credits" vs "Tests/Test Credits"): the target term per screen is still undecided, so treat
-the nav label and the page text as inconsistent until QA names the exact screens.
-📌 2026-11-04 (main): the dashboard now says "Test Credits" (see the last section of this file).
+backfills existing Super Admins. Known gap: `DELETE api/credits/{id}` can still revoke it. (The earlier gap "promotion via `UserController::update` does not grant it" is **closed**, see below.) SPA: "Log in as user" removed from the `Admin.js` screen (`userManagementColumns.js` renders it
+only if `onLoginAsUser` is passed). ☠️ **Manage Credits was deleted from the shared `userManagementColumns.js`
+itself**, so it is gone from **both** `Admin.js` and the customer `Users.js` page. `Users.js:142-145`
+`handleAddCredits` (CUSTOMER → `/add-credits`) is still passed at `:160` but nothing reads it — dead code, and
+customers have no Manage Credits entry from the Users list (`Organisation.js` → `organisationColumns.js` still
+has one). Unconfirmed whether that is intended — ask the product owner before "fixing" either way.
+Wording: ~~"Credits" everywhere~~ — **superseded 2026-11-04: the dashboard now says "Test Credits"** (see the last section of this file).
 
 Traps (verified on `9082ae22`):
 - ⚠️ `ensureUnlimitedForSuperAdmin()` (`Credits.php:169`) is a no-op whenever `hasUnlimited()` (`:101`) is
@@ -530,27 +536,85 @@ the user-panel credit page, header chip, checkout and payment form (`CreditPage.
 - The **Audit Trail** is the exception that needs a map — see [AUDIT_TRAIL_FRONTEND_CONTEXT](AUDIT_TRAIL_FRONTEND_CONTEXT.md#test-credits-labels-in-the-detail-modal-2026-11-04-merged-frontend-pr-461).
   Audit rows store the backend's label text, so history cannot be rewritten; the SPA relabels on display.
 - Copy-only change: `AddCredits.test.js` and `AuditDetailSections.test.js` were updated; no other behaviour moved.
-## "Get Test Credits" popup on first landing (WS-698, 2026-12-02, branch `feat/WS-698-register-credits-popup`, not pushed)
 
-**Frontend-only purchase entry; no new route and no new payment endpoint.** Flow 1 (approved): website popup / `/app/register`
-sign up → verify email → login → `/user-panel`. `Home.js` shows `GetCreditsPopup` while
-`user.usertype === USER_ROLES.CUSTOMER && !state.auth.isSuperAdminLogin && userCredits.initialized && Number(credits) === 0`
-(every landing while the balance is 0; the plan-step X only hides it until the next visit). `/app/register` keeps the single form.
+## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, pushed — unmerged)
 
-- **Plan step** (`pages/UserPannel/GetCreditsPopup/`): Personal 1 / Small Org 10 / Mid-Size 100 + an Enterprise row. Prices come from `fetchPricing`
-  tiers (`/api/price-details`), **not** hard-coded, so a tier change in admin moves the popup. Close X + Escape work here only.
-- **Payment step** reuses the existing checkout: `<Checkout embedded checkoutData={order} onBack>` → `PaymentForm` → `/user-panel/payment-status`.
-  No close button, no Escape, backdrop is static; **Go Back** returns to the plans. `Checkout` takes `embedded`/`checkoutData`/`onBack`
-  and skips its redirect + popstate guards when embedded; its `checkoutState` carries `returnTo: '/user-panel'`, which `PaymentForm`
-  (free order) and `PaymentStatus` (success + retry) use instead of `/user-panel/credit`. Retry re-opens the popup via
-  `location.state.reopenCheckout`. `/user-panel/checkout` itself is unchanged for the standalone path.
-- **Enterprise ▸ Contact Us** no longer navigates: it `POST api/contact` with the sign-up profile (`first_name, last_name, email, company_name,
-  address, city, state_id, country_id, zip_code`) + `phone` (from `users.phone_no`, only if saved — signup does not collect it) +
-  `enquiry_type: 'enterprise'`. Falls back to `/user-panel/contact` when a required profile field is empty. Button turns "Sent" and
-  disables after success. See [THIRD_PARTY ▸ HubSpot](../THIRD_PARTY.md#hubspot).
-- ☠️ **Promise the backend does not keep (deferred until manager approval):** the popup says credits are "valid for 12 months from the date of
-  purchase", but purchases are written with `has_expiry = false` (`BasePaymentProvider::addUserCredits` →
-  `$paymentData['has_expiry'] ?? false`; the free-order path in `PaymentController` ~355 calls `Credits::addCreditsToUser` with no expiry).
-  Until `has_expiry` + a +1 year date are set there, the copy is not enforced.
-- Local dev has no Stripe: the payment step shows "Setup intent creation failed: STRIPE_APP_SOURCE is not configured". Verify payment on a dev instance.
-- Tests: `GetCreditsPopup.test.js` (6). Needs a virtual `react-router-dom` mock (CRA Jest cannot resolve v7).
+Branches: TCV-Backend `feat/WS-698-credits-checkout-develop` (PR #397 → `develop`), TCV-Frontend
+`feat/WS-698-credits-popup-develop` (PR #519 → `develop`), TCV-Website `feat/WS-698-organization-plan-copy`
+(from `website-integration`, no PR yet — see [WEBSITE.md](../WEBSITE.md#organization-plan-copy--take-the-test-ws-698-2026-12-02)).
+**Merge Backend first**: the SPA reads fields the old API does not send. Plan, QA matrix and ACs live in the
+workspace's `.claude/plans/ws-698-credits-popup-followups.md`.
+
+### What the user sees
+`GetCreditsPopup` (`src/pages/UserPannel/GetCreditsPopup/`) opens on the dashboard **Home** only. Plan step is
+closable (X / Escape); the payment step (embedded `Checkout`) is not — use Go Back. The enterprise card's
+**Contact Us** files the enquiry straight into HubSpot with the sign-up profile (same `POST api/contact`), falling
+back to `/user-panel/contact` when the profile is incomplete. Success copy: **"Request Submitted!" / "Thanks for your
+query, our sales team will get back to you within 24 hours."**; OK closes the whole popup.
+
+### When it shows — `Home.js`, ALL of these
+`!dismissed` · credits loaded (`initialized`) · customer · **not impersonating** · `credits === 0` ·
+`hasPurchased === false` · `!enterpriseEnquirySent`. A Super Admin never sees it (intended).
+
+### New API fields (`GET api/user/credits`, `UserController::getUserCredits`)
+| Field | Meaning |
+|---|---|
+| `has_purchased` | `Credits` row **or** `Transaction` row exists for the user — ever. True for purchased, admin-granted, unlimited, expired or revoked credits, even at balance 0. ☠️ Despite the name it is "ever had credit history", not "paid" |
+| `enterprise_enquiry_sent` | `users.enterprise_enquiry_sent_at !== null` — stays true **forever**, so a user who has asked sales never gets the popup again |
+
+Slice (`userCreditSlice.js`): `hasPurchased` is `null` until a read lands (**fails closed** — old backend ⇒ popup
+never shows); `enterpriseEnquirySent` defaults `false`. Both reset by `logoutSuccess` and identity change.
+
+### Enterprise enquiry rules (Backend, `ContactController`)
+- One `enquiry_type=enterprise` enquiry per user per **rolling 24 h**; plain contact enquiries are never limited.
+- State is a **DB column**, `users.enterprise_enquiry_sent_at` (migration `2026_12_02_000001`) — *not* the cache, so a
+  deploy's `cache:clear` (`entrypoint.sh`) cannot reset it. (Earlier design used a cache key; replaced in review.)
+- Written **only after HubSpot accepts** the enquiry, via a query-builder update (no model events, `updated_at`
+  untouched). A failed send never locks the user out.
+- A per-user **cache lock** (`enterprise-enquiry-lock:{userId}`, 90 s, `Cache::lock()->block(10)`) serialises
+  check → send → mark so a double click files one ticket. 90 s must outlast a send: `HubSpotService::withBoundedTimeouts()`
+  caps each HubSpot request at 15 s (5 s connect) and a send is ≤ ~4 requests. ⚠️ The timeouts are **opt-in and used only
+  here** — `DistributorController` and plain enquiries keep Laravel's 30 s default.
+- `GET api/contact/enterprise-status` → `{ sent, available_at }` (`sent` is the **24 h window**, not "ever").
+- Refusals (both carry `error_code`; the SPA branches on it):
+
+| Status | `error_code` | Meaning | SPA |
+|---|---|---|---|
+| 429 | `enterprise_enquiry_limit` | already sent in the last 24 h; body has top-level `available_at` | greyed **Sent** + tooltip |
+| 409 | `enterprise_enquiry_in_progress` | the lock wait (10 s, `services.hubspot.enterprise_lock_wait_seconds`) timed out while a first send is still running and nothing is recorded yet | "Still sending" popup, button stays usable |
+
+☠️ A lock timeout is **not** "already submitted": if the first send then fails nothing was filed. If the first send
+finished meanwhile, the real 429 (with the date) is returned instead.
+
+### Dismissal flag — once per login, across tabs AND apps (`src/constants/creditsPopup.js`)
+- `localStorage` key `tcv_credits_popup_dismissed:<userId>`; the **value is a fingerprint of the login token**
+  (`t<sanctum row id>`, the part before `|`; the secret is never stored; non-Sanctum tokens get an FNV hash).
+- Why tied to the token: the marketing site and the dashboard share the browser's localStorage in production, and the
+  website's sign-in modal (`AuthModal.jsx`) / header logout never touch the dashboard's flag. Every sign-in mints a new
+  token, so the old flag stops matching — **no sign-in/out path in either app has to clear it**.
+  `loginUser.fulfilled`, `logoutSuccess` and the `AxiosInstance` 401 branch also call `clearCreditsPopupDismissed()`,
+  as tidy-up only.
+- ☠️ **Not `sessionStorage`** (per tab: a new tab re-showed it) and **no cross-tab `storage` listener** (it closed the
+  payment step in a second tab mid-payment, and a logout in one tab re-opened the popup in others). Home reads the flag
+  on load / when user or token changes; a tab already open keeps its popup until its next load.
+- The key holds a UI preference, not a secret; the user id is already in the `auth` localStorage entry, so no encryption.
+
+### No flash after a purchase
+`markPurchased` (`userCreditSlice.js`) sets `hasPurchased = true` and bumps `balanceVersion` (dropping any older read
+still in flight) as soon as a payment succeeds — `PaymentStatus.js` after confirm, and the free-order path of
+`PaymentForm.js` (which now also awaits `fetchUserCredits()` before navigating). Without it Home briefly rendered with
+"balance 0, never purchased" and the popup flashed open. Orders started from the popup carry `returnTo: '/user-panel'`,
+so the status page says **"Redirecting to home…" / "Go to Home now"** instead of "credits".
+
+### "Sent" state (`GetCreditsPopup.js`)
+Driven by `getEnterpriseEnquiryStatus()` on open and by a 429. It is `availableAt` in the **future** — compared with the
+clock and re-rendered at expiry, so a tab left open past 24 h (or reopened modal) does not stay greyed. The tooltip sits
+on a focusable wrapper `<span>` (a disabled button fires no hover/focus) with hover, focus and click triggers for mobile.
+
+### Tests added
+Backend: `ContactFormTest` (+12: limit/429, after 24 h, failed send not counted, plain unaffected, per-user, status, status auth,
+in-progress 409, lock-timeout-after-success, survives `Cache::flush()`, column only on success, status after 24 h),
+`Credits/UserCreditsHasPurchasedTest` (6), `Unit/Services/HubSpotServiceTimeoutTest` (2). Frontend: `GetCreditsPopup.test.js`
+(copy, OK closes, Sent from status, 429, expired window, 409, failed status), `constants/creditsPopup.test.js` (7),
+`userCreditSlice.test.js` (+`hasPurchased`, `enterpriseEnquirySent`, `markPurchased`). Not covered: `Home.js` gating, a
+truly concurrent double submit, the migration on MySQL.

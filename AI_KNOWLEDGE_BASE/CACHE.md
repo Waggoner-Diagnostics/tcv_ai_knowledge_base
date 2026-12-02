@@ -24,6 +24,13 @@ it up with no deploy.
 someone runs `php artisan cache:clear`. That is the first thing to check when a correctly configured
 portal still shows no source.
 
+### A lock, not a value — `enterprise-enquiry-lock:{userId}` (WS-698, unmerged)
+
+`ContactController::submit()` takes `Cache::lock('enterprise-enquiry-lock:'.$userId, 90)->block(10)` around an enterprise
+enquiry's check → HubSpot send → mark, so a double click files one ticket. It lives in `cache_locks`; the 24 h limit itself
+is **not** cached — it is `users.enterprise_enquiry_sent_at`, so `cache:clear` cannot reset it. Lock TTL (90 s) must outlast
+a send (≤ ~4 HubSpot requests × 15 s). Wait is `services.hubspot.enterprise_lock_wait_seconds` (10; tests set 0).
+
 ### `SecureImageService`
 
 ```php

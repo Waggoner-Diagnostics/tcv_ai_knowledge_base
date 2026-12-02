@@ -5,16 +5,19 @@
 | | |
 |---|---|
 | Stack | Next.js 15 (App Router) · React 19 · Tailwind CSS 4 (`@tailwindcss/postcss`) · GSAP 3 (ScrollTrigger + ScrollSmoother) |
-| Scale | 95 source files · ~10k lines · 32 marketing pages · 3 layouts · 5 server API routes · 26 client views |
+| Scale | 112 source files · 38 marketing pages · 3 layouts · 6 server API routes (5 proxies + the Contact Us mailer) · 31 client views — counts as of `ws-690`, 2026-11-27 |
 | Package manager | **yarn** — `package-lock.json` was deleted on 2026-08-26, so `yarn.lock` is now the only lockfile |
 | Ports | dev `3001`, start `3001` (the SPA runs on `3000`) — ⚠️ **but the deployed container listens on `3000`**, see [Deployment](#deployment--docker-nginx-and-two-github-workflows) |
 | Build | `output: 'standalone'`, Turbopack root pinned to the repo |
-| Env | **`API_URL`** (server-side only, no `NEXT_PUBLIC_` prefix) · **`NEXT_PUBLIC_DASHBOARD_URL`** (client, used by `Pricing.jsx`). Both are documented in `.env.example`, added 2026-08-26 |
+| Env | **`API_URL`** (server-side only, no `NEXT_PUBLIC_` prefix) · **`NEXT_PUBLIC_DASHBOARD_URL`** (client, used by `Pricing.jsx`). Both are documented in `.env.example`, added 2026-08-26 · since `ws-690`: **`CONTACT_TO_EMAIL`**, **`CONTACT_FORM_SECRET`**, **`MAIL_HOST/PORT/ENCRYPTION/USERNAME/PASSWORD/FROM_ADDRESS/FROM_NAME`**, `MAIL_DEBUG` — all server-only, see [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26) |
 | Deploys as | Docker image → ECR → `docker compose` on a self-hosted runner, behind **this repo's own `nginx.conf`** |
 
 Generated view: [INDEXES/WEBSITE_ROUTE_INDEX.md](INDEXES/WEBSITE_ROUTE_INDEX.md)
 
 ### Branch state — indexed from `develop` again (2026-10-13)
+
+⚠️ **Superseded 2026-11-17:** `website-integration` is now **81 commits ahead** of `develop` (0 behind), so the
+table below is stale for website work. See [Test naming](#test-naming--ws-668-2026-11-17-pr-38).
 
 ✅ **All three repos are now indexed from `develop`** (team decision, 2026-10-13). The website exception
 below is retired: `develop` absorbed `website-integration` — merge `4d2c0d4` — so it now carries both
@@ -43,7 +46,8 @@ caught up.
 
 The repo ships its own `CLAUDE.md`. **The "no API routes, static content only" claim was corrected on
 2026-08-26** — it describes the proxy routes accurately, though it predates the fifth
-(`/api/distributor-enquiry`). Two caveats remain: it points at
+(`/api/distributor-enquiry`) and the sixth, `/api/website-contact` (`ws-690`), which is **not a proxy at
+all** — its "every API route proxies to TCV-Backend" framing is now wrong. Two caveats remain: it points at
 `../docs/07-website.md`, a **legacy doc set outside this KB** that nothing here maintains, and it is
 still not the authority. Trust this page.
 
@@ -107,6 +111,88 @@ server log. Fine for diagnosis, but they run in production too.
 
 ---
 
+## Contact Us form — `/api/website-contact` (`ws-690` / TCV-37, 2026-11-26)
+
+TCV-37: **remove every published email address** from the site and replace it with a Contact Us form.
+Branch `ws-690`, cut from `website-integration` (15 commits, 2026-11-26..30, last `75fa184`). **Pending
+merge** at the time of writing.
+
+| Piece | File | What it does |
+|---|---|---|
+| Page | `app/contact/page.jsx` → `views/ContactClient.jsx` | name · email · phone (opt) · organization (opt) · topic (select) · message (≤1500); "Get in Touch" card with phone + socials. In `app/sitemap.js`, the header nav (desktop + drawer), and the footer |
+| Shared rules | `lib/contactForm.js` | `CONTACT_TOPICS`, `CONTACT_LIMITS`, `CONTACT_MIN_FILL_MS`, `HONEYPOT_FIELD`, `validateContact()` — imported by **both** the form and the route, so browser and server validate identically. Ships to the browser: never put the recipient here |
+| Route | `app/api/website-contact/route.js` | `GET` → `{ token }`; `POST` → validates and sends **one email over SMTP with `nodemailer`** to `CONTACT_TO_EMAIL`, `Reply-To` = the visitor |
+
+⭐ **It is not a proxy.** Unlike the other five routes it never touches `API_URL` or TCV-Backend — it is a
+**separate mail path** from the backend's four `Mail::` sites, and nothing is stored anywhere. The
+generated [CONTRACT_DRIFT.md](INDEXES/CONTRACT_DRIFT.md#tcv-website-proxy-routes) lists it as _not a proxy_
+(`tools/render.php` was taught that on 2026-11-27; before, a route with no `targetUrl` rendered as
+"❌ none").
+
+☠️ **Why the odd name.** `/api/contact` on this domain already belongs to Laravel
+(`ContactController@submit` → HubSpot, `throttle:10,1` — the SPA's Contact page). The website's nginx is
+the edge for both, so a Next.js `app/api/contact` would have to steal that path from the SPA. `9cfe9f3`
+renamed it to `website-contact` and added it to the nginx regex `location`
+([nginx section](#nginxconf--the-website-is-the-edge-and-the-routing-order-is-load-bearing)). **Do not
+rename it back.**
+
+**Spam protection, in order** (`POST`):
+
+1. **Honeypot** — a hidden `website` field; if filled, a fake `200 "Message sent."` and nothing is sent.
+2. **Signed time token** — `GET` issues `<issuedAt>.<HMAC-SHA256(issuedAt, CONTACT_FORM_SECRET)>`. Valid
+   for 2 h; a submission **sooner than 3 s** (`CONTACT_MIN_FILL_MS`) after issue gets the **same fake
+   success** and is dropped. Bad/expired → `400` (the form refetches a token).
+3. **Rate limit** — 5 per IP per 10 min, **in-memory per Node process** (resets on restart, not shared
+   across replicas). `429` when hit. Keys on `X-Real-IP` — see the trap below.
+4. **Validation** — `validateContact()` again server-side, plus ≤3 links in the message. `422` with
+   `{ errors: { field: msg } }`, which the form maps back onto its fields.
+
+Mail: `MAIL_ENCRYPTION=tls` → STARTTLS (587), `ssl` → implicit TLS (465); same variable names as
+TCV-Backend's Laravel mail config (`2a0e945` switched from `SMTP_*`). Subject is `Testing Color Vision -
+Contact Us`, matching the prefix the backend's `PrefixEmailSubject` listener stamps. The HTML body copies
+the backend `dynamic-template` look and **escapes every visitor value**; header values are forced onto
+one line. `MAIL_DEBUG=true` logs the SMTP conversation. In **dev with no `MAIL_HOST`** the email is printed
+to the console instead; in **production** a missing `CONTACT_TO_EMAIL` / `MAIL_HOST` / `MAIL_FROM_ADDRESS`
+is a `500`, and an SMTP failure a `502` with the SMTP reply logged.
+
+Review fixes (2026-11-27, `ws-690` review):
+
+- ☠️ **Silent message loss** — when the token fetch on page load failed, or on a retry after a `400`, the
+  form fetched a fresh token *at submit time* and posted at once — under 3 s, so the server's bot branch
+  returned a fake success and the visitor's message vanished. `ContactClient` now records when its token
+  arrived and waits out `CONTACT_MIN_FILL_MS` before posting. **Any client of this route must do the same.**
+- `Dockerfile` had dropped `--frozen-lockfile` to get past a lockfile mismatch (`yarn.lock` keyed
+  `nodemailer@^7`, `package.json` asked `^7.0.13`). Lockfile re-keyed and the flag restored — see trap 13.
+- The ten new env vars were added to `.env.example`.
+
+Follow-up (2026-11-30, `75fa184` "link update"):
+
+- **Legal pages now point at `/contact` too**, so the TCV-37 open question (below) is closed: the site
+  publishes **no email address anywhere**. `LEGAL_CONTACT_EMAIL` was deleted from `lib/legalLinks.js`.
+  `RefundPolicyBody` ("Send us a message through our Contact Us page…") and `AccessibilityClient`
+  ("Contact form:") use `<Link href="/contact">`. In `lib/legalContent.js` the two Terms sentences that named
+  `sales@waggonerdiagnostics.com` now say "Contact Us page", and `TermsClient`'s `linkify()` turns **every
+  literal `Contact Us`** in the copy into a `/contact` link (it used to turn email addresses into `mailto:`).
+  ⚠️ So any future Terms copy containing the words "Contact Us" becomes a link automatically, and an email
+  address pasted into `legalContent.js` is **no longer** linked — it would render as plain text and
+  quietly break TCV-37.
+- ☠️ **nginx `X-Real-IP` changed for the Next.js API block only**: `$realip_remote_addr` → `$remote_addr`
+  (the post-`real_ip` address). Every other `location` still sends `$realip_remote_addr`. This fixes the
+  "behind a load balancer every visitor shares one bucket" case, but makes the Contact Us rate limit
+  **forgeable when nothing appends to `X-Forwarded-For` in front of this nginx** — see trap 14.
+
+**Emails removed** (TCV-37): every `info@waggonerdiagnostics.com` / `sales@testingcolorvision.com`
+`mailto:` in the footer (text + mail icon), `Pricing.jsx` (Unlimited CTA now `href="/contact"`), every
+info/test sidebar (`Sidebar`, `TestsSidebar`, `ColorblindnessSidebar`, `InfoPageLayout`, the five Advice
+views), `DistributorSignupClient` (link + error string) and `InterestingLinksClient`. The home page's
+`ORG_SCHEMA.contactPoint` swapped `email` for `url: …/contact`. The legal pages'
+`sales@waggonerdiagnostics.com` (`lib/legalLinks.js`, `lib/legalContent.js`) was at first left as
+client-supplied legal copy, then replaced by `75fa184` (above). ✅ **No email address is published on the
+site** as of `ws-690`. (The SPA's `ContactPage.js` and the backend's `EmailSignature` still carry
+addresses — different repos, out of TCV-37's scope.)
+
+---
+
 ## Dev-only rewrites
 
 `next.config.mjs` adds rewrites **only when `NODE_ENV === 'development'`**:
@@ -165,7 +251,7 @@ Two upstreams: `nextjs_upstream` → `frontend-next-tcv:3000`, `react_upstream` 
 
 | Match | Goes to | Why it is where it is |
 |---|---|---|
-| `~ ^/api/(auth\|register\|countries\|logout)(/\|$)` | **Next.js** | a regex, so it beats the `/api/` prefix block |
+| `~ ^/api/(auth\|register\|countries\|logout\|website-contact)(/\|$)` | **Next.js** | a regex, so it beats the `/api/` prefix block. `website-contact` added by `ws-690` |
 | `/api/` | React nginx → Laravel | everything else |
 | `/app` | React nginx | the SPA |
 | `/images/` | Next.js, **`404` → `@images_fallback`** → React nginx | marketing images live in Next's `/public`; backend-served ones do not |
@@ -173,15 +259,25 @@ Two upstreams: `nextjs_upstream` → `frontend-next-tcv:3000`, `react_upstream` 
 | `/` | Next.js | `proxy_buffering off`, **required for App Router RSC streaming** |
 
 ☠️ **Adding a file under `app/api/` is a two-repo-file change.** The regex above is a hardcoded list of
-four names. A new route handler that is not added to it falls through to the `/api/` block and is
+five names. A new route handler that is not added to it falls through to the `/api/` block and is
 proxied to **Laravel**, which answers `404` — in production only. Dev works, because there the Next.js
 handler wins by framework precedence and no nginx is involved. The config says so in a comment; believe
 it.
+
+⚠️ **`distributor-enquiry` is not in the regex** (still true on `ws-690`). It does not 404 only by luck:
+Laravel has the **same path** (`API-032`), so in production the browser's request skips the Next.js
+proxy and hits the backend directly. Harmless today; a change made to the Next.js proxy alone will not
+reach production.
 
 ⚠️ `set_real_ip_from 0.0.0.0/0` with `real_ip_header X-Forwarded-For` **trusts a client-supplied
 `X-Forwarded-For` from anywhere**. The file carries its own `# restrict in production` comment, still
 unactioned. The security headers (`X-Frame-Options`, `nosniff`, HSTS, `Referrer-Policy`) are set; the
 **CSP line is commented out**.
+
+⚠️ **`X-Real-IP` is not the same in every block.** The Next.js API regex block sends
+`X-Real-IP $remote_addr` (post-`real_ip`, i.e. taken from `X-Forwarded-For`) since `75fa184` (`ws-690`,
+2026-11-30); every other block still sends `$realip_remote_addr` (the TCP peer). With
+`real_ip_recursive` off, `$remote_addr` is the **last** `X-Forwarded-For` entry. Trap 14.
 
 Access logs are JSON (`json_combined`) and health-check noise is filtered out by a `map` chain — `/health`,
 `/api/health` and any `ELB-HealthChecker` user agent are excluded. So **a missing log line is not
@@ -248,13 +344,14 @@ The image tag is the **8-character commit SHA**. Redeploying the same commit reu
 |---|---|---|
 | `/advice/*` (5) · `/colorblindness/*` (9) | `InfoPageLayout` | props: `breadcrumb`, `badge`, `heading`, `subheading`, `sections[]`, `sidebar` |
 | `/test/*` (9) | `app/test/layout.jsx` + `TestsSidebar` | gradient hero |
+| `/terms-of-service` · `/refund-policy` · `/accessibility` (PR #43, pending) | `InfoPageLayout` | sidebar = `LEGAL_SIDEBAR`; see [Legal pages](#legal-pages--terms-refund-accessibility-2026-11-24-pr-43) |
 | `/`, `/about`, `/faq`, `/pricing`, `/distributors`, `/distributors/signup` | root layout | bespoke |
 
 Two React contexts, no Redux/Zustand:
 
 | Context | Purpose |
 |---|---|
-| `ThemeContext` | 6 preset colour themes; components read `theme.hex` / `.bg` / `.hover` / `.text` and apply them as **inline styles** (values are runtime-dynamic, so Tailwind classes can't express them) |
+| `ThemeContext` | Single fixed brand theme `BRAND_THEME` (Logo Blue `#1450a0`; the header theme picker was removed in WS-706); components read `theme.hex` / `.bg` / `.hoverBg` / `.text` / `.hoverText` and apply them as **inline styles**, keeping the brand colour defined in one place |
 | `CVDContext` | The colour-vision-deficiency simulator — `CVD_CONDITIONS`, `CVD_SEVERITIES`, `CONDITION_TO_TAB` |
 
 `SmoothScrollProvider` wraps content with GSAP ScrollSmoother **on desktop only** (disabled via
@@ -272,7 +369,7 @@ not re-derive them from page copy:**
 
 | Section | Scored plates | Note |
 |---|---|---|
-| General / adult | **25** | plus **1 demo plate** = **26 delivered**, hence "PiPiC **26**-Plate Edition" |
+| General / adult | **25** | plus **1 demo plate** = **26 delivered**. ⚠️ The "PiPiC 26-Plate Edition" label is retired — now "PIPIC 24 Plate Edition" (WS-668 decision, applied in WS-688/TCV-15) — see [Test naming](#test-naming--ws-668-2026-11-17-pr-38) |
 | Protan | 32 | confirmed correct, never changed |
 | Deutan | 32 | confirmed correct, never changed |
 | Tritan | 12 | confirmed correct, never changed |
@@ -281,13 +378,129 @@ not re-derive them from page copy:**
 Pages carrying these figures: `TestOverviewClient.jsx`, `TestCredibilityClient.jsx`,
 `TestExamplesClient.jsx`, `TestInstructionsClient.jsx`. **Change one, change all four.**
 
-☠️ **One sentence was knowingly left wrong.** The Instructions page still says a user *"must correctly
-identify 26 of the 29 plates"* — a pass threshold expressed against the **old** 29-plate count. It was
-left alone because the corrected threshold is a business decision, not arithmetic: `26/29` is not
-obviously `22/25`. **Do not silently rescale it.** Get the number from QA or the business first.
+✅ **Pass threshold resolved (TCV-10).** The Instructions page (`views/TestInstructionsClient.jsx`, the
+`/test/instructions` Waggoner CCVT tab) said a user *"must correctly identify 26 of the 29 plates"* — a
+threshold against the **old** 29-plate count, deliberately left alone in `edc69f8` because the corrected
+figure is a business decision (`26/29` is not `22/25`). The business-confirmed figure is now
+**23 of the 25 plates** (branch `TCV-10-instructions-plate-count`, cut from `website-integration`). Do not
+re-derive it by ratio.
+
+⚠️ TCV-10 was scoped to `/test/instructions` only. `views/AdultTestInstructionsClient.jsx:41`
+(`/test/adult-instructions`) still says "one demo plate and 29 test plates" — a known stale count, left
+alone by decision, not an oversight. Branch note: `develop` is stale for the Website (it still shows 29 and
+`105` on these pages); the base for this work is `website-integration`.
 
 ⚠️ The earlier `24-Plate Edition` label was not a different edition — it was the same wrong count under
-another name, and is now `26-Plate Edition` everywhere.
+another name, and was changed to `26-Plate Edition`. **2026-11-17 update:** the client's naming decision
+(WS-668) now says the plate set, *if it must be named at all*, is **"PIPIC 24 Plate Edition"** — which
+contradicts the 25 + 1 = 26 figure above. Unresolved; see the next section.
+
+---
+
+## Test naming — WS-668 (2026-11-17, PR #38)
+
+**Client decision:** the specific test is **"Waggoner CCVT - Adult Diagnostic"**; the whole suite is
+**"Waggoner CCVT"**. "Waggoner PIPHRR", "PiPIC 26-Plate Edition" and "26 Plate Edition" are removed; if the
+plate set itself must be named, use "PIPIC 24 Plate Edition".
+
+[PR #38](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/38) (`WS-668` → `website-integration`)
+did only the listed pages:
+
+| Page | File | Change |
+|---|---|---|
+| `/test/faqs` | `views/FaqClient.jsx` | "Waggoner PIPHRR" → "Waggoner CCVT" in the Ishihara, "why prefer online", "valid and reliable" answers and the "comparable to" question. "What does PIPHRR stand for?" is **commented out, not deleted** (kept for future) |
+| `/test/credibility` | `views/TestCredibilityClient.jsx` | title → "Pseudoisochromatic Plate Ishihara Compatible" (edition suffix dropped; superseded by WS-688/TCV-15 below) |
+| `/test/adult-instructions` | `app/test/adult-instructions/page.jsx` | meta description uses "Waggoner CCVT - Adult Diagnostic" |
+| same | `views/AdultTestInstructionsClient.jsx:36`, `app/test/layout.jsx:37` | subheading uses the same wording |
+
+### WS-688 / TCV-15 — PIPIC 24 Plate Edition naming (2026-11-25)
+
+[PR #44](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/44) (`WS-688/TCV-15` → `website-integration`):
+
+| Page | File | Change |
+|---|---|---|
+| `/test/overview` | `components/TestOverviewClient.jsx` | "PiPiC 26-Plate Edition" → **"PIPIC 24 Plate Edition"** |
+| `/test/credibility` | `views/TestCredibilityClient.jsx` | title → **"Pseudoisochromatic Plate Ishihara Compatible (PIPIC) 24 Plate Edition"** |
+
+Only labels changed; the overview's "26 total" description sentence is intentionally untouched (see below).
+
+### Hero image + credibility citations (2026-11-27)
+
+Branch `feat/hero-image-credibility-citations` (cut from `website-integration`, **not** from `WS-688/TCV-15`, so it
+does not contain the PIPIC 24 rename above — expect a trivial merge if both land). Commits `5af1a9f`, `adec6b4`.
+
+| Area | File | Change |
+|---|---|---|
+| Home hero carousel, slide `clinically-validated` (array index 0) | `components/HeroCarousel.jsx:12` | image `/images/hero-carousel-1.jpg` → `/images/hero_carousel_3_ishihara_vision_test.webp`; the old jpg was **deleted** (nothing else referenced it). Requested as "the 2nd hero image" but the path given was `hero-carousel-1.jpg`, which is the **first** slide — confirm if the 2nd slide (`hero-carousel-2.jpg`) was meant |
+| `/test/credibility` "Published Research Articles" | `views/TestCredibilityClient.jsx` | the 4 old Cotter/Barnhardt/preliminary-validation entries replaced by **8 APA citations** (Almustanyir 2025, Cole 2004, Gao 2023, Jung 2025, Ng 2015, Simunovic 2016, Walsh 2016, Zhang 2025), each with a doi.org link |
+
+Citation data lives in the `ARTICLES` array (`authors, year, title, journal, volume, issue?, pages, doi`);
+`SORTED_ARTICLES` sorts **newest first**, ties alphabetical by first author. Add a paper by appending an object.
+
+Citation card UI (decided with the client contact, friendly rather than strict APA):
+- number (`1.`) bold in `theme.hex`, no background circle;
+- bold title (`text-base`, trailing period stripped) → italic journal, *volume*(issue), pages + year pill →
+  `By:` line listing **all** authors (no "et al.") → "View article ↗" link (`theme.hex`, semibold, underline on
+  hover — same style as other in-content links, e.g. `Pricing.jsx`) + `doi:` text in `text-gray-600`;
+- the `doi:` text is `hidden sm:inline` — **hidden on mobile** to avoid ugly wrapping.
+
+Notes: the three `/test/credibility/*` sub-pages (`cvtme-evaluation`, `cvtme-testability-special-olympics`,
+`neitz-vs-cvtme-intellectual-disabilities`, data in `lib/credibilityArticles`) still exist but, on
+`website-integration`, were not linked from the list — nothing was removed. The 3 product cards in "About Dr.
+Terrace L. Waggoner" keep their indigo number circles (only the citation numbers were restyled).
+
+Later change ([PR #46](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/46), merged): the **Cole 2004**
+entry is commented out in `ARTICLES` because its DOI link does not open the published article. The list now shows
+**7** citations. Uncomment it once a working link is found.
+
+### U.S. Navy validation section on `/test/credibility` (2026-11-30, [PR #47](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/47))
+
+Branch `feat/navy-validation-section`, cut from and PR'd into `website-integration`. Commit `34a1b0b`.
+**Pending merge.**
+
+| Area | File | Change |
+|---|---|---|
+| New section **"U.S. Navy Validation"** (shield-check icon), placed **between** "About Dr. Terrace L. Waggoner" and "Published Research Articles" | `views/TestCredibilityClient.jsx` (2nd object in the `sections` array) | a plain paragraph (the client asked for **no** indigo card/box): "The test has been validated in a study by the U.S. Navy. To review a PDF of the poster, please click here:", then the link **"Preliminary Validation of a Computerized Color Vision Test (PDF) ↗"**. It is styled like "View article" (`theme.hex`, semibold) and opens in a new tab |
+| Poster file | `public/downloads/navy-validation-poster.pdf` (~550 KB) | served at `/downloads/navy-validation-poster.pdf`, next to `color-blind-essentials.pdf` |
+
+Why it has its own section and is not in the citation list: the poster has no DOI and no printed year, and
+`SORTED_ARTICLES` sorts by year and builds every link from the DOI. It also fills the "clinical validation" that the
+page's meta description (`app/test/credibility/page.jsx`) already mentions.
+
+⚠️ **Open with the client:** the poster (CDR Picken, CDR Mann, CAPT Rings, Naval Aerospace Medical Institute
+(NAMI), Pensacola) says **NAMI developed** the "CCVT" and never names Waggoner. Confirm that "The test has been
+validated…" is acceptable wording before release. Key numbers from the poster, in case the client wants a supporting
+line (not on the page now): every one of the 35 color-deficient applicants was correctly identified, confirmed by
+Nagel anomaloscope (p < 0.001). Sensitivity: CCVT 1.00, anomaloscope 1.00, Ishihara 0.80, FALANT 0.52.
+The old citation list had a title-only entry with this exact title. Commit `5af1a9f` removed it when it added the
+APA citations above, so this section brings the study back as a link to the PDF.
+
+⚠️ **Local dev trap (Windows):** starting `yarn dev` from Git Bash (`/d/...`, lowercase drive) makes webpack load
+Next twice (`d:\` vs `D:\`) and every page throws "invariant expected app router to be mounted" from
+`Header.js` `useRouter()`. Start from an uppercase `D:\` path (PowerShell/cmd) and clear `.next`.
+
+⚠️ **Deliberately left open — do not "finish" these without confirmation:**
+- `components/TestOverviewClient.jsx` (`/test/overview`): the heading was renamed in WS-688/TCV-15 (below), but
+  the description still says "1 demo + 25 scored (26 total)", which conflicts with "24 Plate". The client is
+  confirming the counts; do not change that sentence until they do.
+- **Suite-name sweep skipped by decision:** `app/layout.jsx`, `app/page.jsx`, `app/pricing/page.jsx`,
+  `app/about/page.jsx`, `views/AboutClient.jsx`, `components/TestingPath.jsx`, `views/TestExamplesClient.jsx`,
+  `app/test/overview/page.jsx`, `app/test/credibility/page.jsx`, `views/HospitalInfoClient.jsx` and
+  `app/test/layout.jsx:11` still say "Waggoner Computerized Color Vision Test". Not an oversight.
+- **Pediatric test naming is undecided** (`views/TestInstructionsClient.jsx:24` "Waggoner Pediatric CCVT",
+  `TestExamplesClient`, `app/advice/parents/page.jsx`). The "Adult Test Instructions" heading, breadcrumb and
+  sidebar label were left as is.
+- The `/faq` JSON-LD in `app/faq/page.jsx` had no PIPHRR text **on `website-integration`**; the PIPHRR
+  wording exists only in the stale `develop` copy.
+
+☠️ **Branch trap found doing this:** on 2026-11-17 `develop` was **0 ahead / 81 behind** `website-integration`
+(local and `origin` agree), contradicting the 2026-10-13 branch note above. `develop` has no
+`/test/faqs` topic split and already says "24 Plate Edition". Wording from the client's change requests
+matched `website-integration`, so WS-668 was cut from it. Confirm the base branch before any website work.
+
+☠️ **Process trap:** the first commit of WS-668 carried an unrelated `.env.example` edit (`API_URL` set to a
+shared dev URL). It was removed by amending and force-pushing with `--force-with-lease`; the PR now lists
+only the five naming files. `.env.example` must keep `API_URL=http://localhost:8000`.
 
 Two more content claims are flagged unverified and still live on the FAQ page: the **"U.S. Army"** and
 **"Kaiser Permanente"** customer references. Treat them as unconfirmed until someone with authority says
@@ -332,11 +545,43 @@ it would mean ~400 hard-coded `href`s, every `canonical`, and the `pathname === 
 - No analytics / Search Console tag exists anywhere in this repo.
 - **Not done:** content-parity check of the remaining ~26 matched pages, baseline and monitoring (SEO owns those).
 
+## Legal pages — Terms, Refund, Accessibility (2026-11-24, [PR #43](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/43))
+
+Branch `feat/legal-pages`, cut from and PR'd into `website-integration` (**not** `develop`, which is stale for
+the Website). Content source: the client's "TCV Legal Pages.docx". **Pending merge** — until PR #43 lands, the
+pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show them; regenerate after merge.
+
+| Route | Files | Notes |
+|---|---|---|
+| `/terms-of-service` | `app/terms-of-service/page.jsx` → `views/TermsClient.jsx`, copy in `lib/legalContent.js` | intro + 18 titled sections; the refund section is rendered from the shared `RefundPolicyBody`. Every literal "Contact Us" in the copy is auto-linked to `/contact` by `linkify()` in `TermsClient` (until `75fa184` it linked email addresses to `mailto:` instead) |
+| `/refund-policy` | `app/refund-policy/page.jsx` → `views/RefundPolicyClient.jsx` | body is `components/RefundPolicyBody.jsx` (shared with Terms — **edit refund wording there only**) |
+| `/accessibility` | `app/accessibility/page.jsx` → `views/AccessibilityClient.jsx` | "Last Updated: 11 Nov 2026" lives in the sidebar `meta` card, not the heading |
+
+- **One link list:** `lib/legalLinks.js` (`LEGAL_LINKS`, `LEGAL_SIDEBAR`; `LEGAL_CONTACT_EMAIL` was removed by `ws-690`) feeds the
+  footer's new **Terms & Policies** column (`components/Footer.jsx`, grid now `lg:grid-cols-5`), the page
+  sidebars, and `app/sitemap.js`. Adding a legal page = add it to `LEGAL_LINKS` + create the route.
+- **Renaming/moving a legal route also breaks the SPA checkout** — TCV-Frontend hardcodes these paths in
+  `src/constants/legalLinks.js` (WS-663, see [BILLING_CONTEXT](CONTEXT/BILLING_CONTEXT.md)).
+- **`InfoPageLayout` gained a `meta` sidebar widget** — `{ type: 'meta', title, value }` renders a small card with
+  a calendar icon. On mobile the sidebar stacks after the content cards, so it sits just above the in-page links.
+- **Breadcrumb is `Home › Page`.** "Terms & Policies" is a badge only: there is no parent page to link to, so it
+  was removed from the trail rather than shown as dead text.
+- **EULA Terms is not built.** Add `{ label: 'EULA Terms', href: '/eula' }` to `LEGAL_LINKS` when its content arrives.
+- ⚠️ **Content left as supplied, needs client confirmation:** the Accessibility text claims the **UserWay
+  widget** is installed — nothing in this repo loads it (only the in-house Vision Mode panel). The docx email
+  `waggonerdiagostics.com` was a typo and is `waggonerdiagnostics.com` here. Terms and Refund show no
+  "Last Updated" date.
+- **No legal emails any more.** The legal pages used `sales@waggonerdiagnostics.com` until `ws-690` (TCV-37,
+  `75fa184`, 2026-11-30) replaced every one with a link to `/contact` — Refund Process, Accessibility "Contact
+  form:", and the Terms "Accepted Payment Methods" / "Submissions and Ideas" sentences. After that branch the
+  site publishes **no** email address. See [Contact Us form](#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26).
+
 ---
 
 ## ☠️ Traps
 
-1. **The repo's own `CLAUDE.md` says there are no API routes.** There are four.
+1. **The repo's own `CLAUDE.md` undercounts the API routes.** It lists four proxies; there are six routes —
+   five proxies plus `/api/website-contact`, which proxies nothing (`ws-690`).
 2. **`'use client'` belongs in `/views`, never in `/app`.** The route index flags violations.
 3. **Rewrites are dev-only.** Production routing lives in nginx — **this repo's own `nginx.conf` since
    `49571b1`**, no longer the SPA's. The two are separate copies of one routing decision.
@@ -345,21 +590,39 @@ it would mean ~400 hard-coded `href`s, every `canonical`, and the `pathname === 
    stray, unread `NEXT_PUBLIC_API_URL`; delete it rather than wiring it up.
 5. **Theme colours must be inline styles.** Tailwind cannot compile a runtime value; a `bg-[${hex}]`
    will not exist in the built CSS.
-6. **Both `yarn.lock` and `package-lock.json` are committed.** Use yarn; npm will produce a divergent
-   tree.
+6. **Use yarn.** `package-lock.json` was deleted on 2026-08-26 (re-checked on `ws-690`: still gone); npm
+   would produce a divergent tree and recreate it.
 7. **This site and the SPA are separate deployments** on separate ports. A "login is broken" report may
    belong to either — check whether the failure is at `/api/auth` (here) or after redirect to `/app`
    (there). **This site's nginx is now in front of both**, so it is also the first place to look.
 8. ☠️ **A new file under `app/api/` needs a matching name in `nginx.conf`'s regex `location`** or it
-   404s in production while working perfectly in dev. Four names are hardcoded there today.
+   404s in production while working perfectly in dev. Five names are hardcoded there since `ws-690`
+   (`website-contact` added; `distributor-enquiry` is absent and only works because Laravel has the same path).
 9. ☠️ **`NEXT_PUBLIC_*` values are frozen at image-build time.** Changing one and redeploying the same
    image does nothing. Only `API_URL` and friends are live at runtime through compose.
 10. ⚠️ **The deployed container listens on `3000`, not `3001`.** `3001` is a dev-only convention that
     keeps `3000` free for the SPA locally.
-11. ☠️ **Plate counts appear on four pages and one of them is knowingly still wrong** — the Instructions
-    page's `26 of the 29` pass threshold. See the plate-count section; do not rescale it yourself.
+11. ☠️ **Plate counts appear on four pages, plus a stale 29 on `/test/adult-instructions`.** The
+    Instructions page's pass threshold is now `23 of the 25` (TCV-10). See the plate-count section.
 12. ☠️ **`AuthModal`'s top gradient strip is a *background*, not a child element** — `ws-website-373`
     (2026-09-09, merged as PR #7 `05e66ce`, on `develop` via `4d2c0d4`). See below; do not "simplify" it back into a child `<div>`.
+13. ☠️ **Never drop `--frozen-lockfile` from the `Dockerfile` to get a build through.** `ws-690` did, to
+    get past `yarn.lock` keying `nodemailer@^7` while `package.json` asked `^7.0.13` — so every image then
+    resolved its own tree. The fix is `yarn install` locally and committing the re-keyed `yarn.lock`;
+    `yarn install --frozen-lockfile` passing locally is the check. Restored in the 2026-11-27 review.
+14. ☠️ **The Contact Us rate limit is only as good as `X-Real-IP`, and that header changed.** Until
+    `75fa184` (2026-11-30) nginx set it to `$realip_remote_addr` — the TCP peer: unspoofable, but behind a
+    load balancer every visitor shared one bucket (**5 messages per 10 minutes for the whole site**).
+    `75fa184` switched the Next.js API block to `$remote_addr`, the post-`real_ip` address. Because
+    `set_real_ip_from 0.0.0.0/0` still trusts everyone and `real_ip_recursive` is off, that is the **last
+    `X-Forwarded-For` entry**:
+    - **An LB/CDN that appends the client IP** in front → correct per-visitor key. ✅
+    - **Nothing in front (nginx is the internet edge)**, or an LB that passes the header through → the
+      client writes `X-Forwarded-For` itself, so a bot rotating that header gets a fresh bucket per request
+      and the limit is **bypassed**. Honeypot, time token and validation still apply.
+    Which case production is in is still not confirmed. The real fix is unchanged: narrow
+    `set_real_ip_from` to the LB's range ([S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert)).
+    Once that is done `$remote_addr` is the right key in both cases.
 
 ---
 
@@ -429,3 +692,30 @@ is what the design intended.
 image bleed — placed as a *child* of a rounded container that animates a transform or sits under a
 `backdrop-filter` is at risk of the same square-corner artifact. Reach for a background, an inset
 element with its own matching radius, or a pseudo-element before reaching for `overflow-hidden`.
+
+## Organization plan copy & Take the Test (WS-698, 2026-12-02)
+
+Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integration` (**not** `WS-689`), pushed, no PR yet.
+
+**Copy: "Unlimited" → "Organization plan"** (display strings only):
+- `Pricing.jsx` Large Orgs card: `name: 'Organization'`, `credits: '1,000+'`, compare-table credits `1,000+`, "Call … for custom
+  packages", payment note "For Organization plans, …". ☠️ The card renders **`{plan.name} plan`**, so the name is `Organization`,
+  giving "Organization plan · 12 Months" (`'Organization Plan'` would show "Organization Plan plan"). **The plan `id` stays `'unlimited'`**
+  on purpose — `getCtaHref`, `handlePurchaseClick` and `getCtaLabel` special-case it; never rename it for a copy change.
+- `HowItWorks.jsx` step 1 no longer says "or enterprise unlimited" (still says "Credits never expire" — check against the credits-expiry work);
+  `WhoNeedsTesting.jsx` "Organization plan for large orgs".
+- Deliberately **unchanged**: the SEO description in `app/pricing/page.jsx` ("Enterprise unlimited licensing") and "unlimited retesting" in
+  `HospitalInfoClient.jsx` (a product claim, not a plan).
+
+**"Take the Test" for signed-in users** — `lib/takeTheTest.js` + `components/TakeTheTestButton.jsx`:
+- Signed out: `/pricing`, unchanged (there is **no** checkout modal on `website-integration` — that is WS-689). Signed in: a full navigation
+  to `getDashboardUrl(user)` (`/app/dashboard` for `usertype === 1`, else `/app/user-panel`) — `/app/*` is the SPA, not a Next route, so no
+  `<Link>` client navigation. `getDashboardUrl` moved out of `Header.jsx` into this lib; Header imports it (user menu + `handleTakeTest`).
+- Auth is read from `localStorage.auth` and kept fresh via the `storage` event and `AuthModal`'s `tcv-auth-changed` event.
+- Ctrl/Cmd/Shift/Alt-click and middle-click are **left to the browser** (new tab works on link CTAs). Header CTAs are `<button>`s and cannot open in a new tab.
+- Uses it: Header desktop dropdown + CTA + mobile CTA, `WhoNeedsTesting` Clinicians card, `InfoPageLayout` hero widget, `AdviceClient`,
+  `ParentsClient`, `ProblemsClient`, `SchoolsClient`, `StudentsClient`.
+- ☠️ **The Header "Pricing" nav buttons must stay `navigate('/pricing')`** — a bulk replace once pointed them at the dashboard.
+- ⚠️ **Not converted yet (decided to leave until tested):** `Sidebar` (Home), `TestsSidebar` (`/test/*`), `ColorblindnessSidebar` (`/colorblindness/*`),
+  `Hero` and `HeroCarousel` (Home), `ColorPerceptionDemo` (`/colorblindness/how-people-see`), `TestingPath`. Signed-in users clicking those still land on `/pricing`.
+- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) — this site never has to clear it.

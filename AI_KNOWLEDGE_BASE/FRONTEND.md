@@ -99,6 +99,46 @@ refresh flow. Long admin sessions get logged out; that is the backend's setting,
 
 ---
 
+## Public auth pages share `AuthSplitLayout` (`ws-688` / client ref `TCV-37`, frontend PR #490)
+
+`src/components/AuthSplitLayout.js` renders the 50/50 split (`LeftPanel` + right panel) for the public auth
+pages. **Use it for any new page of this kind** instead of hand-writing `login-wrapper` / `login-right`.
+
+- **Pages on it:** `Login`, `Register`, `ForgotPassword`, `SetPassword`, `ResetPassword`, `Verification`
+  (the test-taker "Complete Verification" page). `VerifyEmail.js` has no left panel and is **not** on it.
+- **Props:** `showBack` (the "Back to Website" button), `wide` (720px form column instead of 560px; Register),
+  `wrapperClassName` / `rightClassName` (Register passes `register-page` / `register-right` so its own
+  `register.scss` rules keep applying).
+- **"Back to Website":** outlined button, chevron-left, top-right on desktop, **footer on mobile** (`order: 2`
+  inside `.login-right-inner`) so the form stays vertically centred. Shown on **Login, Register, Forgot
+  Password only**; deliberately *not* on Set/Reset Password or Verification (email-link flows).
+- **It, the left-panel logo and the mobile logo are all plain `<a href="/">`, not `NavLink`.** The SPA is
+  mounted at `/app` (`homepage: "/app"` → router `basename`), so `NavLink to="/"` would land on the SPA's own
+  root. `/` is the marketing site, which only exists behind Nginx in production or the Website dev server
+  (`:3001`) — on CRA alone (`:3000`) it does not resolve. `LeftPanel` takes an optional `logoHref`; other
+  callers still get a plain image.
+- ⚠️ **There are two logos per page, one per breakpoint.** Desktop shows `LeftPanel`'s logo; at ≤772px the
+  left panel is hidden and each page's own `.logo-wrap` > `img.logo-right` (`assets/images/login-logo.png`,
+  imported as `RightLogo`) shows above the form instead. That second one is markup **in each page file**, not
+  in `AuthSplitLayout`, so a change to the logo (link, image, alt text) has to be made in both places — and
+  in all three states of `ResetPassword` / `SetPassword`. Until frontend PR #507 (`fix/mobile-logo-link`,
+  2026-11-27) the mobile logo was an unlinked `<img>`, so "logo → marketing site" worked on desktop only. It
+  is now `<a href="/" className="logo-link">` with alt "Testing Color Vision home". The logged-in header
+  logo (`UserPannel/Header`) is a different thing and goes to `/user-panel` on purpose.
+- **Styles:** everything is under `.login-split` in `scss/login.scss`; no other page is affected.
+
+☠️ **`body { overflow: hidden }` is global** (`styles/main.scss`), so a page can never scroll itself. On mobile
+(≤772px) `.login-split` is therefore exactly `100dvh` and `.login-right` scrolls (`overflow-y: auto`). Letting
+the wrapper grow to its content looks fine in a screenshot but makes tall forms (Register, or Login with
+the email-verification message showing) unscrollable. The mobile breakpoint is **772px**, not 768 —
+`custom.scss` hides `.left-section` at 772 and `login.scss` at 768; the layout uses 772.
+
+Verified in a browser (no backend): desktop Register + Forgot Password; mobile Login, Forgot Password,
+Register (scrolls to the bottom), Set Password "Link Expired". **Not checked:** Reset Password, Verification,
+the Set Password form, tablet width (~800px), Login error states.
+
+---
+
 ## The Patients menu password prompt is client-side only
 
 Clicking **Patients** in the header is not a plain navigation. `handlePatientsClick`
@@ -258,8 +298,9 @@ never reach a healthy later session in the same tab. The backend half is in [MID
 both callers (`VerifiedDefaultUser.js`, and `AddPatient.js` on the email-invite path) fire it in
 the background while the test starts, so a 404 or a `send-resume-email`
 429 must not pop up over "Test Taker added successfully!". Failures are `console.warn`ed. `AddPatient`
-sends it only on a **fresh** assignment — each send revokes the previous resume link, so a re-submitted
-form must not break the email already delivered. (`VerifiedDefaultUser` still sends on every submit.)
+sends it only on a **fresh** assignment. 📌 Since 2026-11-26 (WS-692 follow-up) a send no longer revokes the
+previous resume link: it mails the pair's existing link (`TestLinkRenewalService::issueResumeLink()`), so a repeat
+send is just a duplicate email, not a broken one. (`VerifiedDefaultUser` still sends on every submit.)
 ☠️ **Not from the dashboard start-test path, on purpose.** There the clinic runs the test on its own
 device: the emailed link would open a second, unsupervised way into the same test (`resume()` supersedes
 only test-taker `TestSession`s, not the clinic's Sanctum session), and a two-eye (`both`) assignment
@@ -275,6 +316,22 @@ until its first API call returns `IP_RESTRICTED`.
 — but the backend collapses 403 and 404 into **500** ([ERROR_HANDLING.md](ERROR_HANDLING.md)), so the
 `AUTHORIZATION` branch is largely unreachable in practice. Do not add client logic that depends on
 receiving a 403.
+
+### ☠️ A popup button can run twice — use `useConfirmPopup` (WS-699 follow-up, 2026-11-24)
+
+`showPopup` buttons stay clickable for the ~200 ms the modal fades out, so a double-click on **Confirm** used to run the
+action twice. Two layers now: `showPopup` runs each popup's button once (a `useRef` flag — a local `let` inside
+`PopupComponent` is reset by the closing re-render), and `src/hooks/useConfirmPopup.js` gives pages `ask(content, onConfirm)`
+(one open popup, `onConfirm` through a running-guard) and `guard(fn)`. Wording for the pre-test popups lives in
+`src/utils/confirmChanges.jsx`. Full flow table and the expiry rule: [INVITATION_CONTEXT.md](CONTEXT/INVITATION_CONTEXT.md#confirm-changes--start-test-popups--ws-699-follow-up-2026-11-24).
+
+### Disabled actions with a reason — `DisabledActionButton` (WS-692, 2026-11-25)
+
+`src/components/DisabledActionButton.js` renders an action that is shown but unavailable: `aria-disabled="true"` (not
+`disabled`, so it stays focusable), the reason as a tooltip on hover and keyboard focus (`aria-describedby`), Esc closes
+it, touch screens get helper text. Use it instead of hiding a button when the user should learn *why* they cannot act.
+First used for Revoke / Resend on started tests (`PatientTestList.js`), with the messages in
+`src/utils/testActionAvailability.js`. Rule and flags: [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#in-progress-tests-no-revoke--resend-resume-for-in-office--ws-692-2026-11-25).
 
 ### ☠️ Two popups for one error — the `skipErrorPopup` trap
 
@@ -1033,7 +1090,7 @@ Renaming that test in the `tests` table un-hides it here *and* changes its diagn
 UI strings: patient -> Test Taker, Patient ID -> Unique Identifier (optional), Organization -> Integrated Partner,
 Inactive -> Restricted via the shared `StatusBadge` (`misc.js:22`), which **also relabels inactive tests** on the Tests
 list (`testColumns.js:34-36`; `EditTestForm.js:172` still says "Inactive"). `ContactPage.js`: email
-Help@WaggonerDiagnostics.com, phone +1 (949) 396-1694 (no ext); TCV-Website still uses info@waggonerdiagnostics.com.
+Help@WaggonerDiagnostics.com, phone +1 (949) 396-1694 (no ext); TCV-Website used info@waggonerdiagnostics.com until `ws-690` (TCV-37, 2026-11-26) removed every published address in favour of its own `/contact` form ([WEBSITE.md](WEBSITE.md#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26)) — which is **not** this `ContactPage.js` and does not go through HubSpot.
 `Admin.js` stops passing `onLoginAsUser` (the column renders Log-in-as only when passed, `userManagementColumns.js:125-135`).
 ☠️ Manage Credits was deleted from the shared `userManagementColumns.js` itself, so the customer `Users.js` page lost it
 too; `Users.js:142-145` `handleAddCredits` is dead ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md)). `organisationColumns.js`
@@ -1110,3 +1167,20 @@ Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationMod
 - `UserPannel/PatientPage/InvitedPatientsTab.js`: "Resent <date>" line from `last_sent_at`; its button still reads "Resend Test".
 - Backend counterparts: [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#2026-10-28-qa-fixes-uncommitted),
   [AUTH_CONTEXT](CONTEXT/AUTH_CONTEXT.md#2026-10-28-qa-fixes-uncommitted).
+
+## Get Test Credits popup (WS-698, 2026-12-02, PR #519 — unmerged)
+
+Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged). The parts you will trip over in the SPA:
+
+- **Gate is in `Home.js`**, not in the popup; the popup is controlled (`show`, `onClose`). New slice fields:
+  `userCredits.hasPurchased` (`null` until read — fails closed) and `enterpriseEnquirySent`.
+- **Dismissal flag = `src/constants/creditsPopup.js`**: `localStorage` `tcv_credits_popup_dismissed:<userId>` whose value is a
+  fingerprint of the login token. It is read by the **marketing site's** login too (shared localStorage), which is why it is
+  token-tied rather than cleared on logout. `AxiosInstance`'s 401 branch, `loginUser.fulfilled` and `logoutSuccess` call
+  `clearCreditsPopupDismissed()` as tidy-up. Do not add a `storage` listener (closes the payment step mid-payment).
+- **`markPurchased`** must be dispatched on any new payment-success path, or Home flashes the popup until the balance refresh lands.
+- `PaymentStatus` labels follow `checkoutState.returnTo`: set (popup orders, `'/user-panel'`) ⇒ "Go to Home now", else "Go to Credits now".
+- `src/apis/miscApis.js`: `getEnterpriseEnquiryStatus()` (`GET api/contact/enterprise-status`, `skipErrorPopup`); `submitContactForm`
+  already passes `skipErrorPopup`, so the 429/409 handling is in `GetCreditsPopup.contactEnterprise`.
+- Tests: `GetCreditsPopup.test.js`, `constants/creditsPopup.test.js`, `userCreditSlice.test.js`. `Home.js` gating has no test.
+  ⚠️ `src/App.test.js` fails on a clean checkout (cannot resolve `react-router-dom`) — unrelated.

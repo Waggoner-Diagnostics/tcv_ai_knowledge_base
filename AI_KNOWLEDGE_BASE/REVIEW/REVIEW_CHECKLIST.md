@@ -154,8 +154,11 @@ The scanner has no rule for these and the tests run on SQLite, so this section i
 - [ ] A new page is registered in **all three** places: `protectedRoutes.js`, `routeConfig.js`
       (`parentRoutes` for each role), and `USER_PANEL_WITH_HEADER` in `Router.js` if it's a user-panel
       page. Missing the second = the page silently never renders. [FRONTEND.md](../FRONTEND.md)
-- [ ] A new unauthenticated patient path is added to `isPublicRoute()` in `AxiosInstance.js` **and**
-      `publicRoutes.js` — otherwise the first 401 destroys the session mid-test.
+- [ ] A new unauthenticated patient path is added to `isPublicRoute()` in `AxiosInstance.js`,
+      `publicRoutes.js`, **and** the unauthenticated allow-list in `AuthInit.js` (the `else` branch of `checkAuth`) — otherwise the first
+      401 destroys the session mid-test, and a refresh or reopened tab on the page bounces the invitee to the
+      clinic `/login`. `AuthInit` runs once at load, so in-app navigation hides the bug; test it with an empty
+      `localStorage` (see `AuthInit.test.jsx`). Three places, not two.
 - [ ] New API calls hit endpoints that exist ([CONTRACT_DRIFT.md](../INDEXES/CONTRACT_DRIFT.md)).
 - [ ] Lazy imports use `lazyWithRetry`.
 - [ ] A "has this loaded yet?" gate is **not** derived from a slice's `error`. `pending` clears `error`,
@@ -197,6 +200,18 @@ The scanner has no rule for these and the tests run on SQLite, so this section i
 - [ ] Imports use the `@/` alias.
 - [ ] Theme colours applied as inline styles, not Tailwind classes (runtime values don't compile).
 - [ ] If a proxy route changed, its backend target still exists.
+- [ ] A new file under `app/api/` is added to `nginx.conf`'s regex `location` (else it 404s in production
+      only) and does not take a path Laravel already owns — `/api/contact` is the backend's, hence
+      `/api/website-contact`. [WEBSITE.md trap 8](../WEBSITE.md#️-traps)
+- [ ] New server-side env vars are in `.env.example` **and** `docker-compose.yml`'s `nextjs` environment.
+- [ ] `Dockerfile` still runs `yarn install --frozen-lockfile`, and `yarn.lock` was committed with any
+      `package.json` change. Dropping the flag "to fix the build" is a finding. (`ws-690`)
+- [ ] A form that posts to `/api/website-contact` waits out `CONTACT_MIN_FILL_MS` after fetching its
+      token — otherwise the server's bot branch returns a fake success and the message is silently lost.
+      [WEBSITE.md](../WEBSITE.md#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26)
+- [ ] No email address or `mailto:` added to the site (TCV-37: every contact point is `/contact`,
+      including `lib/legalContent.js` copy, whose `linkify()` no longer links addresses). A change to any
+      `proxy_set_header X-Real-IP` in `nginx.conf` is checked against [WEBSITE.md trap 14](../WEBSITE.md#️-traps).
 
 ## 10. Verification & honesty
 

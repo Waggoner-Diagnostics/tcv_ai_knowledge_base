@@ -32,8 +32,10 @@ Read the `Why` column before acting — a row is one of three things:
 
 ## TCV-Website proxy routes
 
-The marketing site never calls the API from the browser. Four Next.js **server** routes forward to
-the backend, so the browser only ever talks to the website's own origin.
+The marketing site never calls the API from the browser. 5 Next.js **server** routes forward to
+the backend, so the browser only ever talks to the website's own origin. A route with no
+`targetUrl` is handled entirely inside Next.js (e.g. `/api/website-contact` sends mail itself) and
+is listed as _not a proxy_ rather than as drift.
 
 | Website route | Methods | Forwards to | Backend route exists? |
 |---|---|---|---|
@@ -42,7 +44,8 @@ the backend, so the browser only ever talks to the website's own origin.
 | `/api/distributor-enquiry` | POST | `/api/distributor-enquiry` | ✅ `API-032` |
 | `/api/logout` | POST | `/api/logout` | ✅ `API-040` |
 | `/api/register` | POST | `/api/register` | ✅ `API-080` |
+| `/api/website-contact` | GET, POST | — | _not a proxy_ |
 
 ---
 
-_Generated from source by `tools/extract.php` + `tools/extract-clients.php` + `tools/render.php` on 2026-10-28. Do not hand-edit — re-run the generator._
+_Generated from source by `tools/extract.php` + `tools/extract-clients.php` + `tools/render.php` on 2026-11-04; website section re-rendered 2026-11-27 (ws-690). Do not hand-edit — re-run the generator._

@@ -106,7 +106,9 @@ because CI runs no tests. Guard driver-specific SQL with `DB::getDriverName() ==
 | `tests/Feature/Authorization/AuditLogAccessTest.php` | 1 | **10** | the Super-Admin gate on all three `api/audit-logs` endpoints — including that `index()`'s gate is in `AuditLogIndexRequest::authorize()` and so must 403 *before* validation echoes the valid filter vocabulary back |
 | `tests/Feature/Qa/QaAutomationTest.php` | 1 | **17** | ⚠️ `api/qa/*` (PR #223, 2026-09-08) — token issue, forced state, and crucially that the group is **404 outside QA**. This is the only guard on an account-takeover surface: [S-20](SECURITY.md#s-20--the-qa-automation-endpoints-are-an-account-takeover-surface-gated-only-by-app_env) |
 | `tests/Feature/DiscountCodes/` | 2 | **19** | code validation + redemption, and the live-code unique index migration (`ws-392`, merged) |
-| `tests/Feature/ContactFormTest.php` | 1 | **4** | contact enquiry → HubSpot upsert + ticket; optional `company_name` |
+| `tests/Feature/ContactFormTest.php` | 1 | **4** (+12 on WS-698, unmerged) | contact enquiry → HubSpot upsert + ticket; optional `company_name`; **enterprise limit** — 429 + `available_at`, allowed after 24 h, failed send not counted, plain unaffected, per user, `enterprise-status`, 409 in-progress, lock-timeout-after-success, survives `Cache::flush()` |
+| `tests/Feature/Credits/UserCreditsHasPurchasedTest.php` | 1 | **6** (WS-698, unmerged) | `has_purchased` and `enterprise_enquiry_sent` on `GET api/user/credits` |
+| `tests/Unit/Services/HubSpotServiceTimeoutTest.php` | 1 | **2** (WS-698, unmerged) | default service keeps Laravel's timeout; only `withBoundedTimeouts()` sets 15 s / 5 s |
 | `tests/Feature/ProfileStateValidationTest.php` | 1 | **3** | `UpdateProfileRequest` — `state_id` required only for countries that have states |
 | `tests/Unit/` | 1 | 1 | Laravel's stock `ExampleTest` |
 | `tests/Unit/EmailContentTest.php` | 1 | **20** | `EmailContent::linkify()` + `anchorPlaceholders()` — entity handling, attributes, `<style>` blocks, unclosed anchors, idempotence (`ws-373`, merged into `ws-404`) |

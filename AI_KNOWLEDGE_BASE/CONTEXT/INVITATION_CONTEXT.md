@@ -738,6 +738,9 @@ POST api/test-invitation/verify-code  { token, code }     ← PUBLIC
   ├─ expire any other live TestSession for this invitation   ← one active session at a time
   └─ create TestSession(session_token = Str::random(32), expires_at = now + 2h)
         → returned to the SPA, stored in localStorage as `test_invitation_session_token`
+  response data: email, token, session_token, active_unique_test_id, existing_patient,
+                 expires_at  (UTC ISO 8601 — the confirm popups say "expires today/tomorrow/in N days", see
+                              "Confirm Changes / Start Test popups" below)
 ```
 
 `POST api/test-invitation/check-validity` is the read-only pre-check the SPA calls before showing the
@@ -747,22 +750,47 @@ code form.
 `TestExecutionService::finalizeTestIfCompleted()` → `markTestInvitationAsUsed()`. So an abandoned test
 leaves `is_used = false` and the invitation remains redeemable until it expires.
 
+**Both-eyes (WS-692 follow-up, 2026-11-26):** the invitation is marked used only when **both** eyes are done.
+`markTestInvitationAsUsed()` returns early while the other eye is still `pending`/`inprogress`. Older rows
+had `is_used = true` after the first eye, so `verifyCode()` / `checkTokenStatus()` now ask
+`TestInvitation::isFinished()` (`is_used` **and** no open `patient_tests` row on it). Without that, a taker
+between eyes got "already been completed" and could never finish the right eye.
+
+`assignTest()` refuses a second assignment on an invitation that already has a test: **409
+`INVITATION_ALREADY_STARTED`** (`api.invitation_already_started`). The taker continues through
+`verify-code`, which hands back `active_unique_test_id`. One invitation is paid for once.
+
 ---
 
 ## Resume flow
 
 ```
 POST api/test/send-resume-email   ← FlexibleAuthMiddleware. { unique_test_id, email }
-  ├─ test must be pending|inprogress
-  ├─ expire all still-live resume tokens for this test    ← only the newest link works
-  ├─ token = Str::random(64), expires_at = now + 7d
-  └─ mail the link  (heredoc HTML via emails.dynamic-template)
+  ├─ test must be pending|inprogress, and the caller must own it
+  └─ TestLinkRenewalService::issueResumeLink()   (WS-692 follow-up, on develop since 2026-11-26)
+       → resendResumeLink(): one link per test taker per test, both eyes share it,
+         under the cache lock  resume-link:{parent_test_id ?? unique_test_id}
+         ├─ a link exists, still valid → mail that same token, expiry unchanged
+         ├─ a link exists, expired     → mail that same token, expires_at = now + 7d
+         └─ none yet                   → token = Str::random(64), expires_at = now + 7d
+       mailed first, saved after (a failed send records nothing)
+       email = the `test_resume_link` system template: {{expiry_days}} = days actually left
+         (rounded up, min 1), {{expires_at}} = the link's real expiry (m/d/Y)
 
 POST api/test/resume   ← PUBLIC. { token (size:64) }
   ├─ missing → 404 token_invalid ·  expired → 410 token_expired
+  ├─ token's eye no longer open and it is a both-eyes test → open the pair's open eye
+  │   (inprogress before pending); response unique_test_id = the eye actually opened
+  ├─ nothing open → 409 test_completed
   ├─ expire other live TestSessions for the same invitation
   └─ create a fresh 2-hour TestSession → { session_token, unique_test_id, test_status }
 ```
+
+📌 **Before 2026-11-26** every send expired the previous resume links and minted a new one ("only the newest
+link works"). Now the start email and the Test Takers page's Resend both reuse the pair's link, so neither
+can kill a link the other just mailed. Do not reintroduce "expire on send" there. `expireResumeLinks()`
+still exists and is used in one place: a Send Test Resend that **renews** an expired invitation, since the
+invitation is then the taker's only link.
 
 ☠️ **`sendResumeEmail` takes both the test id and the destination address from the request body and
 checks neither against the caller's session** — [S-03](../SECURITY.md#s-03--sendresumeemail-mails-a-resume-link-for-any-test-to-any-address).
@@ -788,7 +816,318 @@ auth()->id()`, so the caller **is** the owner — a super admin gets a not-found
 refund. (Under impersonation `auth()` is the impersonated owner, so that is correct too.) Compare
 `CreditsController::revokeCredit()`, which credits `$patientTest->patient->user` explicitly.
 
+### What the test taker sees when an invitation is cancelled mid-flow
+
+The scenario: the invitation is cancelled while the taker is already verified, on the add form or the
+confirm page. Their next request (Save Test Taker or Start Test) then fails.
+
+- **Backend:** cancelling only sets `expires_at = now()` on the sessions. It leaves `invalidated_reason`
+  null (only `superseded` exists). So `FlexibleAuthMiddleware` returns the generic **`401
+  session_expired`**. It cannot tell a revoked session from one that timed out after 2 hours.
+- **Frontend** (`src/utils/invitationErrors.js` → `invitationDeadEnd()`, WS-699, frontend PR #492): any
+  `session_*` / 401 shows **"Your session has ended" / "Your session has expired. Enter your verification
+  code again to continue." / Verify again**.
+  - 📌 The message deliberately gives no duration. It first said "sessions end after 2 hours", which was
+    false here. Fixed in `d5b87b7` on 2026-11-19.
+- **Verify page:** "Verify again" lands here. `verify-code` sees `is_revoked` and only then shows the real
+  reason: "Invalid Token — This invitation link has been cancelled…".
+
+So the taker sees **two popups**: expired first, then cancelled.
+
+- **Decided 2026-11-19: wording only.** The rejected alternative would show "Invitation cancelled" directly:
+  - backend: tag the sessions `invalidated_reason = 'cancelled'` on cancel; the middleware returns a
+    distinct `error_type`. The column already exists, so no migration is needed.
+  - frontend: map that `error_type` to the existing 410 "Invitation cancelled" dead end.
+- **On `develop`, before WS-699:** the same 401 showed "Failed to add test taker. Session has expired." and
+  left the taker on the form, where every retry failed.
+
+## Pre-release data step — WS-699 (existing test taker reuse)
+
+Not in the code diff, so it is easy to miss. Source: `.claude/plans/existing-test-taker-prefill-and-dedupe.md` §3.4 and
+`ws-699-review-fixes.md` §3.4. Run on **each environment, before deploying** the backend:
+
+1. `php artisan legacy:check-encryption` — confirm the keys decrypt real legacy rows (the rebuild leaves unreadable rows untouched).
+2. `php artisan patients:rebuild-email-index` — **dry run** (default). Read the counts and any undecryptable rows.
+3. `php artisan patients:rebuild-email-index --apply` — rewrites the case-insensitive blind index (`patients.identification`, `test_invitations.email_ident`). Idempotent, safe to re-run, `--chunk=500`. Already on `develop`; not part of the WS-699 diff.
+4. Deploy backend, then frontend. On QA, invite a mixed-case legacy email in a different case and confirm it reaches the confirm page.
+
+Without it nothing crashes: a legacy mixed-case row simply misses the lookup and a **second patient row is created**.
+Duplicate emails already in production are **not merged** and keep working as separate rows; the resolver and the mail
+greeting use the **oldest** (`orderBy('id')`), In-Office add is blocked for a repeated email with a link to it, and history
+stays split across the rows. One test taker per email per account is the intended behaviour. The planned
+`patients:duplicate-emails --report` command and a DB unique index were **not** shipped.
+
 ---
+
+## Confirm Changes / Start Test popups — WS-699 follow-up (2026-11-24)
+
+**Branch / PRs:** frontend `feat/WS-699-confirm-changes-popup` → [TCV-Frontend#494](https://github.com/Waggoner-Diagnostics/TCV-Frontend/pull/494),
+backend `feat/WS-699-invitation-expiry-days` → [TCV-Backend#376](https://github.com/Waggoner-Diagnostics/TCV-Backend/pull/376). Both
+target `develop`, on top of WS-699 (#492 / #374). **Merge the backend first.** Not merged at the time of writing.
+
+A popup with **Cancel** (stays on the page) / **Confirm** (runs the existing flow) before a test starts. Button labels on the
+pages are unchanged ("Next", "Save Test Taker", "Submit & Start Test", "Start Test").
+
+| Flow | Page | Title | Message |
+|---|---|---|---|
+| User panel → Start Test → Add Test Taker (**new**) | `AddPatient.js` | Confirm Changes | "You're about to start the **{test}** test. Please check that the details you entered are correct. Do you want to save them and continue?" |
+| Send Test → Verify → Add details (**new**) | `AddPatient.js`, invitation route | Confirm Changes | "Please check that the details you entered are correct. Do you want to save them and continue to the test?" + smaller line "Note: This test link will expire today / tomorrow / in N days." |
+| LMS launch URL → Add details | `VerifiedDefaultUser.js` | Confirm Changes | Same check text, no note. Opens **after validation, before** Turnstile + submit |
+| Send Test → **existing** test taker | `InvitationConfirmPage.jsx` | Start Test | "Do you want to continue to the test?" + the expiry note |
+| Start Test → **existing** test taker | `StartTestConfirmPage.jsx` | Start Test | "You're about to start the **{test}** test. Do you want to continue to the test?" |
+
+No popup for Edit patient or Patients → Add (no test starts). The read-only pages are titled "Start Test", not "Confirm
+Changes", because nothing was changed. The existing-taker popup on `StartTestConfirmPage` opens only after the eye /
+occupational checks pass (`validateStart()`), so it never sits over an invalid form.
+
+**Where the code is** (frontend): wording in `src/utils/confirmChanges.jsx` (`*Parts()` return plain strings and are what
+tests assert on; `*Message()` wrap them for `showPopup` — body on top, note as `.popup-message-secondary`, test name in
+`<strong>`); the guard in `src/hooks/useConfirmPopup.js`; the act-once check in `src/components/showPopup.js`.
+
+### Expiry wording is computed in the browser, from `expires_at`
+
+`verifyCode()` returns `expires_at` (UTC ISO 8601). `Verification.js` passes it in `navigate(..., { state: { expiresAt } })` to
+both the add-details page and the confirm page; it is **not** personal data, so it is fine in history state (the patient record
+still is not — only the id is in the URL). `expiryNote()` counts the **taker's own calendar days**: same local date →
+"today", next local date → "tomorrow", otherwise "in N days"; missing/invalid/already-passed → no note at all.
+
+- 📌 **Decided 2026-11-24:** an earlier version returned a server-computed `expires_in_days` (UTC-midnight day count). It said
+  "1 day" with only hours left, and for a taker in New York or Tokyo the UTC date was the wrong day entirely. Removed; do not
+  reintroduce a server-side day count.
+- 📌 A link expiring at 01:00 tomorrow with 3 hours left says "tomorrow" (it is tomorrow's date) — accepted, which is why the
+  1-day wording is "tomorrow", not "in 1 day".
+- A page opened without going through verification (no `location.state`) simply shows no note.
+
+### Double-click safety (review finding, fixed in #494)
+
+Without a guard, a double-click on **Confirm** ran the action twice (the popup stays clickable ~200 ms while it fades): on Start
+Test the 2nd `POST /patients` 422s ("Test taker already exists" over the instructions page); on the invitation flow the test was
+assigned twice and the rejected 2nd attempt could bounce the taker back to verification. Double-clicking **Next** opened two popups.
+Two layers:
+
+1. `useConfirmPopup()` → `ask(content, onConfirm)` allows one open popup and runs `onConfirm` through `guard()` (a `running`
+   ref); `guard(fn)` is also used for submits that skip the popup. **Use it for any new confirm-then-act button.**
+2. `showPopup` buttons act once: `handled` must be a **`useRef`** — a local `let` inside `PopupComponent` is reset by the
+   re-render that closing triggers (found in review; the original `dblClick` test missed it because both clicks fired before a
+   re-render). This protects every popup in the app, not just WS-699.
+
+### Verifying (manual)
+
+Local/non-prod only. To see "today / tomorrow / in N days", change **one** invitation's `expires_at` by id (note the original
+first), then verify the code again — the note is computed on each verify. Each flow: Cancel stays, Confirm proceeds, double-clicking
+Next / Confirm acts once; LMS: Turnstile fires only after Confirm.
+
+---
+
+---
+
+## In Progress tests: no Revoke / Resend, Resume for In-Office — WS-692 (2026-11-25)
+
+**Branch / PRs:** `fix/WS-692-revoke-inprogress` in both repos → [TCV-Backend#382](https://github.com/Waggoner-Diagnostics/TCV-Backend/pull/382),
+[TCV-Frontend#499](https://github.com/Waggoner-Diagnostics/TCV-Frontend/pull/499), both **merged to `develop`**. Plan: `.claude/plans/ws-692-revoke-inprogress.md`.
+
+⚠️ **The Resend half of this section is superseded.** Since the follow-up (TCV-Backend #386 / TCV-Frontend #503, merged
+2026-11-26), a started Send Test or Test URL test **can** be resent: the same link, its expiry moved only if it has
+expired. Read [Resend on started tests](#resend-on-started-tests-same-link-expiry-moves-only-once-expired--ws-692-follow-up-2026-11-26)
+for Resend; Revoke and Resume below are unchanged.
+
+**The bug:** the account could revoke the credit of, or resend, a test the taker had already started. Revoke abandoned the
+test and expired the link under a taker mid-test, so they hit a technical error popup.
+
+📌 **History.** A first attempt (`4a0b0e28`, "Bug 692") also changed Credit History / Manage Test Credits to keep revoked
+grants ("Part B"). It was merged to `develop` and **reverted** (TCV-Backend #379; also reverted on `QA` by #381). WS-692 is
+Part A only, re-applied on a fresh branch. Part B is **parked** pending client discussion on `fix/692-revoke-inprogress` in
+both repos: `Credits::revokeGrant()` keeping rows, the `revoked_at` column, the `credits_revoked` / `credits_already_revoked`
+messages, `AddCredits.js` / `CreditPage` / `addCreditsColumns`. **None of that is on `develop`.** Because `4a0b0e28` counts
+as merged, re-merging the old branch brings nothing back; reverting the revert brings Part B back.
+
+### The rule
+
+"In Progress" = a `patient_tests` row exists (created `inprogress` by `POST api/tests/assign` when the taker clicks
+Start / Submit and Start; a both-eyes pair's second eye waits as `pending`) **and** the test can still be taken.
+One function decides it: `PatientTest::groupIsInProgress($group)` — an open row (`pending`/`inprogress`) whose
+`unique_test_id` has `testanswers` rows (`takeableUniqueTestIds()`).
+
+| Test type | How the backend tells (`PatientTest::groupOrigin()`) | Revoke | Resend | Resume |
+|---|---|---|---|---|
+| Send Test | any row has `test_invitation_id` (or `is_email_invite`) | refused | ~~refused~~ same link, see follow-up | — (taker uses their link) |
+| Plain Test URL (`generic_webhook`) | an `lms_sessions` row for any `unique_test_id` in the group | refused | ~~refused~~ same resume link, see follow-up | — (taker uses their resume link) |
+| External LMS (any other provider) | same, provider ≠ `generic_webhook` | refused | refused (422 `LMS_MANAGED_TEST`) | — (relaunch from the LMS) |
+| Start Test / In-Office | neither | refused | **not offered** | **offered** |
+
+- The Test URL always mints an `LmsSession` (`verifySignature()`), so it follows the LMS rules.
+- **Legacy exception (kept on purpose):** a migrated unfinished test has no `testanswers` rows, so it is not "in progress".
+  Its credit can still be revoked (otherwise it is locked forever) and it never offers Resume. It is listed on the
+  **Invited** tab, not the Test Taker page (`scopeOpenInvitation()`), and that tab's Revoke calls the same `revokeCredit()`.
+- Cancelling an invitation **before** the taker starts works as before (refund 1 credit).
+- 📌 **Signed off 2026-11-25:** if the taker never finishes and the 7-day link expires, the test stays In Progress and the
+  credit is **not** returned — nobody can revoke it. Since 2026-11-26 the account **can** Resend it, which gives the same
+  link 7 more days. Marking such tests Expired is a follow-up. Do not "fix" it by counting expired tests as not in
+  progress without a product decision.
+
+### Backend
+
+| Where | Behaviour |
+|---|---|
+| `CreditsController::revokeCredit()` | in progress → **422** `error_code: TEST_IN_PROGRESS`, `api.test_in_progress_cannot_revoke` ("Test is in progress. You cannot revoke this credit."). Unknown id → readable **404** `api.invalid_unique_test_id` (was `firstOrFail()` → "No query results for model"). Completed → **409** `TEST_COMPLETED`; already revoked → **409** `TEST_CANCELLED` (2026-11-27) |
+| `PatientController::resendTestLink()` | ~~Send Test / LMS in progress → 422 `TEST_IN_PROGRESS`~~ — **replaced 2026-11-26**, see the follow-up section. Only an external LMS is still refused. **In-Office is not blocked here** — the UI offers Resume instead |
+| `TestInvitationController::cancelUnregisteredInvitation()` / `resendUnregisteredInvitation()` (Invited tab) | via `ownInvitationOrRefusal()` → `startedInvitationRefusal()`: taker already started → **409** `TEST_IN_PROGRESS`; completed → 409 `TEST_COMPLETED`; already cancelled → 409 `INVITATION_CANCELLED`; unknown / not yours → **404** `api.invitation_not_found`. Cancel re-checks under `lockForUpdate()` on the invitation row. A started invitation is resent from the **Test Takers** page instead |
+| `TestController::assignTest()` (taker's Start) | for an email invite, locks the invitation row and refuses a cancelled one with **410** `INVITATION_CANCELLED`. With the cancel's lock, Start vs Cancel at the same moment has exactly one winner |
+| `PatientTestTransformer::actionFlags()` (Test Taker list, `GET api/patients/{id}/tests`) | per row / both-eyes pair: `origin`, `in_progress`, `can_revoke`, `can_resend`, `can_resume`, `resume_unique_test_id`, `invitation_expires_at`. LMS and takeable ids are loaded **once per list**, not per row |
+| `TestExecutionService::getSessionDetails()` (`GET api/test-session/{id}`) | adds `invitation_expires_at` (Send Test only, else null) for the taker's instruction screen |
+| `ApiResponse::error()` | new optional 5th argument `?string $errorCode` → top-level `error_code` ([ERROR_HANDLING](../ERROR_HANDLING.md#response-shapes)) |
+
+Flags: `can_revoke` = not in progress && some row `inprogress` (so only the legacy case passes); `can_resend` = some open
+row && no `resend_blocked_reason` (changed 2026-11-26, see the follow-up section); `can_resume` = in progress && origin `in_office`. `resume_unique_test_id` = the takeable open eye,
+**`inprogress` before `pending`** — the same choice as `TestAssignmentService::findActiveTest()`. When the left eye is
+submitted, the backend flips the right eye `pending → inprogress` in the same transaction
+(`TestExecutionService.php:164`), so "left done, right pending" only exists mid-flight.
+
+### Frontend
+
+- **`PatientTestList.js`** (Test Taker page): `can_revoke === false` / `can_resend === false` render a
+  `DisabledActionButton` with the reason. `=== false`, not falsy: an older API without the flags keeps the old buttons.
+  `can_resume && resume_unique_test_id` → **Resume Test** in place of "Resend Test Email", which does
+  `navigate('/user-panel/start-test/instruction/' + resume_unique_test_id)` — the page Start Test → pick taker → Start
+  already lands on (`StartTestConfirmPage.jsx` → `checkActiveTest`). No new endpoint. On a `TEST_IN_PROGRESS` refusal the
+  list reloads (`fetchPatientTests`).
+  - 📌 **`src/pages/ResumeTest/ResumeTest.js` is not used for this.** That is the public `/test/resume/:token` page for the
+    taker's emailed resume token: it stores an invitation session token and goes to `/test-invitation/...`. Wrong flow for
+    a signed-in user.
+  - 📌 **Dropped 2026-11-25:** a "Link expires <date>" line on the In Progress Send Test card (too cluttered). The backend
+    still sends `invitation_expires_at` on the row; the SPA does not show it.
+- **`InvitedPatientsTab.js`:** `showActionError()` — 409 / 404 / `TEST_IN_PROGRESS` shows the server message
+  ("Test In Progress" title for the latter) and **reloads the list**; 5xx does not reload.
+- **`InstructionPage.js`:** on the Send Test taker route only (`/test-invitation/test/...`) with `invitation_expires_at`:
+  "You have until <MM/DD/YYYY hh:mm A> to finish this test using the link in your email." Not on LMS
+  (`/organization/instruction/...`) or In-Office.
+- **Taker's start screen:** `invitationErrors.js` maps **410 → "Invitation cancelled"** and **409 → "Test already
+  completed"** — hence `assignTest()`'s 410 (trap 18). Since 2026-11-26 one 409 is told apart by `error_code`:
+  `INVITATION_ALREADY_STARTED` → "Test already started" / Verify again (follow-up section).
+- New: `src/components/DisabledActionButton.{js,scss}` ([FRONTEND](../FRONTEND.md#disabled-actions-with-a-reason--disabledactionbutton-ws-692-2026-11-25)),
+  `src/utils/testActionAvailability.js` (`TEST_IN_PROGRESS`, the two messages, `isTestInProgressError()`).
+  `patientTestSlice` / `sendTestSlice` pass `skipErrorPopup` for these calls so the page's popup is the only one.
+
+### Tests
+
+Backend `tests/Feature/TestInvitations/InProgressRevokeResendTest.php` (20). Frontend `PatientTestList.test.js`,
+`InvitedPatientsTab.test.js`, `InstructionPage.test.js` (new), `DisabledActionButton.test.js`.
+⚠️ CRA's Jest runs with `resetMocks`: a `jest.fn()` implementation set in a `jest.mock` factory is wiped before each test.
+These tests use plain functions with a mutable override object (`mockThunks.revoke = …`) instead.
+
+### Verifying (manual, QA MySQL)
+
+1. Send Test, LMS / Test URL, In-Office: have the taker start each, then Revoke / Resend from a page loaded **before** they
+   started → readable message, list refreshes, taker carries on with no popup.
+2. Start and Cancel at the same moment on one invitation (two browsers). Exactly one wins. **SQLite cannot test the lock.**
+3. In-Office both-eyes: finish the left eye, close the tab → Test Taker page shows Resume Test + disabled Revoke, no
+   Resend → Resume opens the **right** eye. Repeat closing mid-left-eye → continues the left eye.
+
+### Not covered (pre-existing, follow-ups)
+
+- Resumes write **no audit event** in any flow (Resume button, Start Test re-entry, verify-code, `/test/resume`, LMS
+  relaunch); only `test.started` (on create) and `test.completed` exist. Considered 2026-11-25 and left out of WS-692.
+- `GET api/test-session/{id}` has no ownership check ([S-02](../SECURITY.md#s-02--test-session-endpoints-never-check-that-the-caller-owns-the-test)). Resume only links to the caller's own
+  tests (random UUIDs), so WS-692 does not widen it. If it fails, `InstructionPage` sends the user to `/user-panel` with
+  no message.
+- `revokeCredit()` checks and refunds without a row lock, so two simultaneous revokes could refund twice. After WS-692
+  only legacy no-plates tests reach that path.
+- Resend on the Invited tab is not locked against Start: at worst one extra email with the same link and code.
+  (Since 2026-11-26 it is locked against a second Resend of the same invitation, not against Start.)
+
+---
+
+## Resend on started tests: same link, expiry moves only once expired — WS-692 follow-up (2026-11-26)
+
+**PRs:** `fix/WS-692-resend-expired-reapply` → [TCV-Backend#386](https://github.com/Waggoner-Diagnostics/TCV-Backend/pull/386),
+[TCV-Frontend#503](https://github.com/Waggoner-Diagnostics/TCV-Frontend/pull/503), **merged to `develop` 2026-11-26**.
+Plan: `.claude/plans/ws-692-resend-link-state-rules.md`.
+
+📌 **History.** A first version ("Resend only once the link has expired", #384 / #501) was merged and **reverted**
+(#385 / #502). #386 / #503 re-apply it and replace the rule with the one below.
+
+### The rule (signed off 2026-11-26)
+
+| Test state | Resend | Expiry |
+|---|---|---|
+| Not started (Invited tab), link active or expired | enabled | **7 days from the resend**, every time |
+| Started Send Test, link still valid | enabled, **same** token + code | **unchanged** (sent 2 Nov, resent 4 Nov → still 9 Nov) |
+| Started Send Test, link expired | enabled, same token + code | **7 days from the resend**; any older resume link is expired (`expireResumeLinks()`) so the invitation is the one link |
+| Started plain Test URL, resume link valid | enabled, the **same** resume token | unchanged |
+| Started plain Test URL, resume link expired | enabled, the same resume token | 7 days from the resend |
+| Started plain Test URL, no resume link ("Send Test Email to Test Takers" off) | enabled | a **first** link, 7 days from the resend |
+| Started via external LMS | **disabled** | — (relaunch from the LMS) |
+| Started In-Office | not offered | — (Resume Test instead, unchanged) |
+| Test taker has no email | disabled | — |
+| Within 60 s of the last send | disabled | — |
+
+- **Test URL expiry means the resume token's 7 days**, not the 2-hour `LmsSession`. A Test URL test with no
+  emailed link counts as expired once every `LmsSession` has expired (`groupLinkExpired()`).
+- **Both-eyes:** one link for the pair. `groupLink()` takes the longest-lasting resume token across both eyes,
+  finished eyes included, and `/test/resume` opens the eye still open (see Resume flow).
+- **Emails:** the Test URL email states the days actually left and the real date (2 days into a 7-day link: "5 days",
+  original date). A renewed or first link says 7 days. The Send Test email is mailed with the invitation's real
+  `expires_at` (unchanged or renewed).
+- **No expiry in the app UI.** The success popup says whether the link was renewed; the date is in the API response,
+  the audit log and the email only. Help documents will explain the rule.
+- Test takers have **no** self-service "email me a resume link". Only the account (or a super admin impersonating it)
+  can resend.
+
+### Backend
+
+| Where | Behaviour |
+|---|---|
+| `PatientController::resendTestLink()` | Lock `resend-test-link:{parent_test_id ?? unique_test_id}` (60 s; held → **409 `RESEND_IN_FLIGHT`**). Then: external LMS started → **422 `LMS_MANAGED_TEST`** (`api.test_in_progress_cannot_resend_lms`); within the hold → **409 `RESEND_COOLDOWN`** (`api.test_link_resend_cooldown`); Send Test started → `renewInvitation($invitation, $actor, $extend = $invitation->isExpired())`; Test URL started → `resendResumeLink()` for the open eye; anything else (In-Office, not started) → `generateAndSendTestLink()` as before. No email → 422 `api.patient_no_email` |
+| its response | message `api.test_link_renewed` when extended, else `api.test_link_resent`; data `resend_count`, `last_resent_at`, `extended`, `link_expires_at` |
+| its audit (`test.link_resent`) | adds `Reason` ("Link still valid, expiry unchanged" / "Link expired, renewed for 7 days" / "First link issued for 7 days") and `Link Expires` |
+| `TestInvitationController::resendUnregisteredInvitation()` (Invited tab) | Lock `resend-invitation:{id}` (held → 409 `RESEND_IN_FLIGHT`); the row is re-read **inside** the lock, then the 60 s hold on `email_sent_at` (409 `RESEND_COOLDOWN`), then `renewInvitation()` (always extends) |
+| `App\Services\TestLinkRenewalService` (new) | `renewInvitation()` — keeps token + code, mails first, saves after; `resendResumeLink()` / `issueResumeLink()` — one link per pair under lock `resume-link:{parent_test_id ?? unique_test_id}` (`block(10)`); `expireResumeLinks()` |
+| `TestResumeController` | `sendResumeEmail()` → `issueResumeLink()` (reuses the link, no longer expires others); `resume()` opens the pair's open eye |
+| `PatientTest` | `RESEND_COOLDOWN_SECONDS = 60`; `ERROR_LMS_MANAGED`, `ERROR_RESEND_IN_FLIGHT`, `ERROR_RESEND_COOLDOWN`; `linkInfo()` (LMS + resume tokens, once per list), `groupLink()`, `groupLinkExpired()`, `groupResendAvailableAt()` (latest `last_resent_at` + 60 s), `groupIsExternalLms()` |
+| `PatientTestTransformer::actionFlags()` | adds `link_expired`, `resend_blocked_reason` (`in_progress` for In-Office · `external_lms` · `no_email` · `cooldown`), `resend_available_at`, `resend_available_in` (seconds, ≥ 1) |
+| `TestController::assignTest()` | 409 `INVITATION_ALREADY_STARTED` for a second assignment on one invitation |
+| `TestExecutionService::markTestInvitationAsUsed()` / `TestInvitation::isFinished()` | invitation used only when both eyes are done (see Redeem flow) |
+
+### Frontend
+
+- **`PatientTestList.js`:**
+  - Disabled Resend shows `resendBlockedMessage(pt)` (`testActionAvailability.js`): the LMS, no-email or
+    cooldown message, else the old "Test is in progress…".
+  - Success popup: `result.data.extended` → "The test taker's link had expired. It has been renewed and resent to their
+    email."; else "Test link has been resent to the test taker's email." The list always reloads quietly afterwards.
+  - `RESEND_COOLDOWN`, `RESEND_IN_FLIGHT`, `LMS_MANAGED_TEST`, `TEST_IN_PROGRESS`, `TEST_COMPLETED` and `TEST_CANCELLED` count as refusals
+    (`isResendRefusedError()`): title "Cannot Resend Test", quiet reload.
+  - **Hold timer:** a `useEffect` on `patientTests` waits the smallest `resend_available_in` (seconds from the server,
+    so a wrong browser clock does not matter; falls back to `resend_available_at`) + 1 s, then reloads quietly. It
+    re-arms after every load.
+  - **Link Active / Link Expired badge** on In Progress rows, now for Send Test **and** plain Test URL (from
+    `link_expired`); not for external LMS.
+- **`patientTestSlice` `fetchPatientTests({ patientId, silent: true })`** passes `{ skipErrorPopup, skipAuthRedirect }`:
+  a background reload never pops the global error or logs an idle user out.
+- **`invitationErrors.js`:** `errorCodeOf(err)`; `INVITATION_ALREADY_STARTED` → title "Test already started", "You have
+  already started this test. Enter your verification code again to continue where you left off.", action Verify again.
+- **`InstructionPage.js`:** keeps the loader up for a completed test until the redirect to its result lands (no flash of
+  the instructions).
+
+### Tests
+
+Backend `InProgressRevokeResendTest.php` (53 tests, was 20): the 2 Nov → 9 Nov → 19 Nov example, the cooldown on both
+pages and its seconds left, the in-flight lock on the Invited tab, Test URL keeping one link and reviving it, start email
+and Resend in both orders leaving one working link, days-left in the email, both-eyes link opening the right eye.
+`ResendTestLinkStatusTest` travels `RESEND_COOLDOWN_SECONDS + 1` between resends. Frontend: `PatientTestList.test.js`
+(timer with a skewed clock, re-arm after reload, popups, badge), `patientTestSlice.test.js` (new: silent flags),
+`invitationErrors.test.js`, `InstructionPage.test.js`.
+
+### Support / QA notes
+
+- "My test taker's link still says the old date after Resend" — expected while the link is still valid.
+- "Resend is greyed out" — check the tooltip: LMS-launched, no email on file, or sent within the last minute (it comes
+  back by itself).
+- The resend that issues a **first** Test URL link shows the "had expired… renewed" popup, though nothing expired.
+  Known wording quirk, accepted.
+- To test expiry on QA: change **one** row's `test_invitations.expires_at` or `test_resume_tokens.expires_at` by id,
+  then Resend. Wait 60 s between resends. **The locks are cache locks** on the default store (`CACHE_STORE`, default `database`), so
+  they hold across PHP workers. With the `array` store (the test suite) they hold within one process only.
 
 ## ☠️ Traps
 
@@ -852,7 +1191,70 @@ refund. (Under impersonation `auth()` is the impersonated owner, so that is corr
     list that ever mixed senders would mail one organization's branding, sign-off and patient name to
     another's invitee, not merely charge the wrong account. A defensive scope on the query is cheap.
     **Not part of `ws-401`** — raised in its round-2 review (2026-09-17) and left for its own ticket.
+15. ☠️ **A confirm popup's button can be clicked twice.** `showPopup` keeps its buttons clickable for the ~200 ms fade-out.
+    Any "confirm, then create/assign" action must go through `useConfirmPopup().ask()` (WS-699 follow-up, see "Confirm
+    Changes / Start Test popups"), or Confirm runs it twice: duplicate assign, a 422 "Test taker already exists" over the
+    instructions page, or a bounce back to verification with the test already assigned. `showPopup`'s own act-once flag is a
+    `useRef` — as a local `let` it resets on the closing re-render.
+16. ⚠️ **Do not compute "days left" on the server in UTC.** `expires_at` is returned raw and the SPA counts the taker's own
+    calendar days. A UTC-midnight count said "1 day" with hours left and the wrong day for takers east/west of UTC.
+17. ☠️ **"In progress" means started *and* takeable — one function, `PatientTest::groupIsInProgress()`** (WS-692). The
+    Revoke / Resend refusals, the list flags and Resume all go through it. A new action on a started test should too.
+    Checking `status === 'inprogress'` alone locks migrated no-plates tests' credit forever.
+18. ⚠️ **The taker's SPA reads status codes, not `error_code`.** `invitationErrors.js` → `invitationDeadEnd()` shows 409 as
+    "Test already completed" and 410 as "Invitation cancelled". A taker-facing refusal must use the code whose wording
+    fits (WS-692 review: `assignTest()`'s cancelled-invitation refusal was 409 and showed "already completed"; now 410).
+    The one exception (2026-11-26): `INVITATION_ALREADY_STARTED` is read by `error_code` first. A new 409 the taker can
+    see needs its own `error_code` arm there, or it reads "Test already completed".
+19. **Part B of Bug 692 is not on `develop`.** Credit History still deletes / counter-entries revoked grants as before.
+    Do not cherry-pick from `fix/692-revoke-inprogress` without the client decision.
+20. ☠️ **Never mint a new resume link on a send** (WS-692 follow-up). The start email and Resend both go through
+    `TestLinkRenewalService::resendResumeLink()` under one lock per pair, so whichever runs second mails the first one's
+    link. A path that creates a token and expires the others kills a link the taker was just emailed.
+21. ⚠️ **Resend on a started test must not move a valid link's expiry.** `renewInvitation(..., $extend)` and
+    `mailPairLink()` extend only when the link has already expired. The Invited tab (not started) always extends.
+22. ⚠️ **The resend hold is read from the server's seconds, not its timestamp.** The SPA waits
+    `resend_available_in`; comparing `resend_available_at` with the browser clock stuck the button on a skewed clock.
+    The hold itself is `PatientTest::RESEND_COOLDOWN_SECONDS`, on both resend endpoints.
+23. ⚠️ **A both-eyes invitation stays open between eyes.** Check `TestInvitation::isFinished()`, not `is_used`, for
+    "nothing left to do": older rows have `is_used = true` with the right eye still open.
+24. ⚠️ **Resend / Revoke on a test that changed under a stale page says so, with a code the page reloads on** (2026-11-27).
+    Completed → **409 `TEST_COMPLETED`**; revoked (every row `abandoned`) → **409 `TEST_CANCELLED`**. Resend used to fall
+    through to 404 "Invalid test identifier." (nothing open in the group) and Revoke to a generic 422. A *pending-only* test
+    refused by Revoke is **not** "cancelled": test "all abandoned", never "no inprogress row".
+25. ⚠️ **`check-validity` is the one place the taker's reason lives** (2026-11-27). Revoke Credit abandons the tests and stamps
+    `expires_at = now()` but leaves `is_revoked = false` and `is_used = false`, so without the all-abandoned check a revoked
+    link read "expired". Order matters: `is_revoked` → all-abandoned → `isFinished()` → expired.
 
+---
+
+## Resend / Revoke on a completed or revoked test; dead-link messages (2026-11-27, `fix/resend-completed-test`: backend #388 / frontend #505)
+
+**Problem.** The Test Takers page was open while the taker finished. Resend Test Email then showed "Invalid test identifier."
+(404 `api.invalid_unique_test_id`) and left the card stale; a taker reopening the link saw "Invalid Token".
+
+**Backend**
+- `PatientController::resendTestLink()`: when nothing in the group is open, completed → 409 `TEST_COMPLETED`
+  (`api.test_already_completed`), else 409 `TEST_CANCELLED` (`api.test_already_cancelled`). Unknown id is still the
+  `exists:` validation 422.
+- `CreditsController::revokeCredit()`: completed (and nothing in progress) → 409 `TEST_COMPLETED`; every row `abandoned` →
+  409 `TEST_CANCELLED`. Pending-only keeps the old 422 `api.error`.
+- `TestInvitationController::checkTokenStatus()` now sends `error_code`: `INVITATION_NOT_FOUND` (404), `INVITATION_CANCELLED`
+  (410; `is_revoked`, **or every test on the invitation abandoned**), `TEST_COMPLETED` (409), `INVITATION_EXPIRED` (409).
+  Messages reworded ("You have already completed this test. Thank you!", "This link has expired. Please ask the person who
+  invited you to send a new link.").
+- `PatientTest::ERROR_TEST_COMPLETED` / `ERROR_TEST_CANCELLED`.
+
+**Frontend**
+- `testActionAvailability.js`: `TEST_COMPLETED`, `TEST_CANCELLED`, `isTestCompletedError()`, `isTestClosedError()`,
+  `closedTestTitle()`; `isResendRefusedError()` includes both. `PatientTestList.js`: popup "Test Already Completed / Cancelled"
+  + quiet reload for Resend and Revoke; Resend also reloads on any 404 / 409.
+- `Verification.js` + `utils/invitationLinkProblem.js`: title from `error_code` (Test Already Completed, Link Expired,
+  Invitation Cancelled, Invalid Link; no code → Invalid Link). The popup has one **OK** button that does
+  `window.location.href = "/"` (marketing site, outside the `/app` basename); no outside-click close.
+
+**Tests.** Backend `CompletedTestRefusalsTest` (new); `ResendTestLinkStatusTest` and `InProgressRevokeResendTest` moved from 404 to 409.
+Frontend `Verification.test.js`, `PatientTestList.test.js`.
 
 ---
 
