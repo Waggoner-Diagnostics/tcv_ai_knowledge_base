@@ -190,3 +190,15 @@ Both advance the LMS session's status. Remember the status gate only bites for t
 - Audit detail labels changed: "Integrated Partner Type/Name", "Test Taker Form Fields", "Deleted Integrated
   Partner", "Integrated Partner ID", "Test Taker Ref", "Test Taker ID" (`TestController.php:270`). Older rows keep
   the old labels, so the audit log mixes both — anything parsing `details` by label must accept both.
+
+
+---
+
+## 2026-10-28 Test URL email structure (uncommitted)
+
+The email an Integrated Partner gets after setting its password (`UserPasswordSet` -> `SendAfterPasswordReset` ->
+`OrganizationTestUrlNotification`) is now fully editable and keeps its TCV header, Regards sign-off, trouble-clicking link
+and `&copy; {{current_year}}` footer inside the body. It falls back to `SystemEmailDefaults` when the row is missing, uses
+`$org->test_url ?: $org->generateTestUrl()` for orgs without a stored URL, and a mail failure is logged, no longer a 500 on
+the password request. "Integrated Partner" wording in this email is kept on purpose. Detail and migration:
+[INVITATION_CONTEXT](INVITATION_CONTEXT.md#2026-10-28-qa-fixes-uncommitted).

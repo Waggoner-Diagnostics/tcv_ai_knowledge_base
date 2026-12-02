@@ -1,6 +1,6 @@
 # Method Index
 
-**1356 methods across 255 classes.**
+**1342 methods across 254 classes.**
 
 Grouped by file; jump straight to the line. Use this instead of opening a controller to find a
 method — several controllers here run 400–900 lines.
@@ -569,9 +569,9 @@ method — several controllers here run 400–900 lines.
 | AuthController | [`verifyPassword()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L757) | 757 | public | `Request $request` | — |
 | AuthController | [`changePassword()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L797) | 797 | public | `Request $request` | — |
 | AuthController | [`sendVerificationEmailForUser()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L835) | 835 | private | `User $user` | — |
-| AuthController | [`verifyEmailByToken()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L965) | 965 | public | `Request $request` | — |
-| AuthController | [`resendVerificationByToken()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L1039) | 1039 | public | `Request $request` | — |
-| AuthController | [`resendEmailVerificationLink()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L1070) | 1070 | public | `Request $request` | — |
+| AuthController | [`verifyEmailByToken()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L961) | 961 | public | `Request $request` | — |
+| AuthController | [`resendVerificationByToken()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L1035) | 1035 | public | `Request $request` | — |
+| AuthController | [`resendEmailVerificationLink()`](../../../TCV-Backend/app/Http/Controllers/AuthController.php#L1066) | 1066 | public | `Request $request` | — |
 
 ### `app/Http/Controllers/Concerns/BuildsAuditDiffs.php`
 
@@ -715,19 +715,19 @@ method — several controllers here run 400–900 lines.
 
 | Class | Method | Line | Vis | Params | Returns |
 |---|---|---|---|---|---|
-| PatientController | [`__construct()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L70) | 70 | public | `TestService $testService`, `PatientTestTransformer $testTransformer`, `AuditService $auditService`, `PatientExportService $patientExportService`, `PatientExportTracker $patientExportTracker` | — |
-| PatientController | [`index()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L87) | 87 | public | — | — |
-| PatientController | [`export()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L168) | 168 | public | `PatientExportRequest $request` | — |
-| PatientController | [`exportTooLargeResponse()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L300) | 300 | private | `Request $request`, `array $validated`, `int $maxRows` | JsonResponse |
-| PatientController | [`exportScopeDetails()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L325) | 325 | private | `array $validated` | array |
-| PatientController | [`store()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L339) | 339 | public | `PatientAddRequest $request` | — |
-| PatientController | [`show()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L404) | 404 | public | `Request $request`, `$id` | — |
-| PatientController | [`update()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L425) | 425 | public | `PatientUpdateRequest $request`, `$id` | — |
-| PatientController | [`destroy()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L487) | 487 | public | `Request $request`, `$id` | — |
-| PatientController | [`callerOwnsPatient()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L526) | 526 | private | `Request $request`, `Patient $patient` | bool |
-| PatientController | [`resendTestLink()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L562) | 562 | public | `Request $request` | — |
-| PatientController | [`getPatientTests()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L664) | 664 | public | `$id` | JsonResponse |
-| PatientController | [`storeOrganizationPatient()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L727) | 727 | public | `Request $request` | — |
+| PatientController | [`__construct()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L69) | 69 | public | `TestService $testService`, `PatientTestTransformer $testTransformer`, `AuditService $auditService`, `PatientExportService $patientExportService`, `PatientExportTracker $patientExportTracker` | — |
+| PatientController | [`index()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L86) | 86 | public | — | — |
+| PatientController | [`export()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L167) | 167 | public | `PatientExportRequest $request` | — |
+| PatientController | [`exportTooLargeResponse()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L299) | 299 | private | `Request $request`, `array $validated`, `int $maxRows` | JsonResponse |
+| PatientController | [`exportScopeDetails()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L324) | 324 | private | `array $validated` | array |
+| PatientController | [`store()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L338) | 338 | public | `PatientAddRequest $request` | — |
+| PatientController | [`show()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L403) | 403 | public | `Request $request`, `$id` | — |
+| PatientController | [`update()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L424) | 424 | public | `PatientUpdateRequest $request`, `$id` | — |
+| PatientController | [`destroy()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L486) | 486 | public | `Request $request`, `$id` | — |
+| PatientController | [`callerOwnsPatient()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L525) | 525 | private | `Request $request`, `Patient $patient` | bool |
+| PatientController | [`resendTestLink()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L561) | 561 | public | `Request $request` | — |
+| PatientController | [`getPatientTests()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L654) | 654 | public | `$id` | JsonResponse |
+| PatientController | [`storeOrganizationPatient()`](../../../TCV-Backend/app/Http/Controllers/PatientController.php#L717) | 717 | public | `Request $request` | — |
 
 ### `app/Http/Controllers/PaymentController.php`
 
@@ -913,12 +913,12 @@ method — several controllers here run 400–900 lines.
 | TestInvitationController | [`pendingInvitationItems()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L497) | 497 | private | `int $userId`, `?int $limit = null` | array |
 | TestInvitationController | [`unfinishedTestQuery()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L561) | 561 | private | `int $userId` | — |
 | TestInvitationController | [`unfinishedTestItems()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L571) | 571 | private | `int $userId`, `?int $limit = null` | array |
-| TestInvitationController | [`filterOutstanding()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L642) | 642 | private | `array $items`, `string $search` | array |
-| TestInvitationController | [`resendUnregisteredInvitation()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L664) | 664 | public | `int $invitationId` | — |
-| TestInvitationController | [`cancelUnregisteredInvitation()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L744) | 744 | public | `int $invitationId` | — |
-| TestInvitationController | [`sendInvitationEmail()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L846) | 846 | private | `$email`, `$test`, `$token`, `$verificationCode`, `$expiresAt`, `int $userId`, `bool $isResend = false` | void |
-| TestInvitationController | [`verifyCode()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L854) | 854 | public | `Request $request` | — |
-| TestInvitationController | [`checkTokenStatus()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L974) | 974 | public | `Request $request` | — |
+| TestInvitationController | [`filterOutstanding()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L638) | 638 | private | `array $items`, `string $search` | array |
+| TestInvitationController | [`resendUnregisteredInvitation()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L659) | 659 | public | `int $invitationId` | — |
+| TestInvitationController | [`cancelUnregisteredInvitation()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L730) | 730 | public | `int $invitationId` | — |
+| TestInvitationController | [`sendInvitationEmail()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L832) | 832 | private | `$email`, `$test`, `$token`, `$verificationCode`, `$expiresAt`, `int $userId` | void |
+| TestInvitationController | [`verifyCode()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L840) | 840 | public | `Request $request` | — |
+| TestInvitationController | [`checkTokenStatus()`](../../../TCV-Backend/app/Http/Controllers/TestInvitationController.php#L960) | 960 | public | `Request $request` | — |
 
 ### `app/Http/Controllers/TestResumeController.php`
 
@@ -1867,7 +1867,7 @@ method — several controllers here run 400–900 lines.
 | AuditEventCatalog | [`accountEventKey()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L529) | 529 | public static | `int $usertype`, `string $action` | string |
 | AuditEventCatalog | [`creditEventKey()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L549) | 549 | public static | `int $usertype`, `string $action` | string |
 | AuditEventCatalog | [`statusChangeTitle()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L568) | 568 | public static | `string $eventKey`, `string $afterStatus` | string |
-| AuditEventCatalog | [`normalizeAccountStatusText()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L584) | 584 | public static | `?string $text` | ?string |
+| AuditEventCatalog | [`normalizeAccountStatusText()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L590) | 590 | public static | `?string $text` | ?string |
 | AuditEventCatalog | [`accountStatusLabel()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L606) | 606 | public static | `?string $status` | string |
 | AuditEventCatalog | [`invitationSentTitle()`](../../../TCV-Backend/app/Services/Audit/AuditEventCatalog.php#L618) | 618 | public static | `int $recipientCount` | string |
 
@@ -2639,4 +2639,4 @@ method — several controllers here run 400–900 lines.
 
 ---
 
-_Generated from source by `tools/extract.php` + `tools/extract-clients.php` + `tools/render.php` on 2026-11-04. Do not hand-edit — re-run the generator._
+_Generated from source by `tools/extract.php` + `tools/extract-clients.php` + `tools/render.php` on 2026-10-28. Do not hand-edit — re-run the generator._

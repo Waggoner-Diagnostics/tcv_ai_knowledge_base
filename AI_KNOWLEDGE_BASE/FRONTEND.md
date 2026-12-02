@@ -1154,6 +1154,20 @@ Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationMod
 - `exportUserTestsTable` / `exportTestTakerHistory` (only these two, `userTestsTableSlice.js:21-38`, `:141-146`) parse a Blob error body into `{message}` (`exportErrorPayload`: `message`, else first `errors` entry, else `err.message`). Their `rejected` case does not write `s.error`; `UserTests.js` `runDownload` (`:162-168`) shows the one popup. Discount Code and `userTestsReportSlice` exports are unchanged.
 - `TestEmailTemplates.js`: if `available` is empty after load it falls back to `test_link` / `org_test_link`; if still nothing it shows "No email templates could be loaded." with a Retry button. For non-Super-Admins `available` carries no account-email entries (backend gating). The fallback only runs once `templates.test_link || templates.org_test_link` has loaded (`loaded`/`options` memo); before that, or after a failed fetch, the empty state shows. Covered by `TestEmailTemplates.test.js` (`:82` fallback, `:91` empty state + Retry).
 
+
+## 2026-10-28 QA fixes (uncommitted)
+
+- `pages/ResetPassword.js`: on mount dispatches `verifyResetToken({token, email})` (new thunk in `redux/slices/auth/loginSlice.js`,
+  `POST api/password/verify-reset-token`, `skipErrorPopup`). `linkStatus` = `checking` (spinner) / `valid` (existing form) /
+  `expired` ("Link Expired", links to `/forgot-password` and `/login`). Missing `token`/`email` in the URL = expired, no call.
+  ⚠️ Any rejection, including a network error or 500, shows "expired". `pages/ResetPassword.test.js` added.
+- `UserPannel/PatientTestList/PatientTestList.js`: button "Resend Test" -> "Resend Test Email"; "Resent <date>" line from
+  `last_resent_at` when `resend_count > 0`. `redux/slices/tests/patientTestSlice.js` stores `last_resent_at` on resend.
+  `PatientTestList.test.js` added.
+- `UserPannel/PatientPage/InvitedPatientsTab.js`: "Resent <date>" line from `last_sent_at`; its button still reads "Resend Test".
+- Backend counterparts: [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#2026-10-28-qa-fixes-uncommitted),
+  [AUTH_CONTEXT](CONTEXT/AUTH_CONTEXT.md#2026-10-28-qa-fixes-uncommitted).
+
 ## Get Test Credits popup (WS-698, 2026-12-02, PR #519 — unmerged)
 
 Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged). The parts you will trip over in the SPA:

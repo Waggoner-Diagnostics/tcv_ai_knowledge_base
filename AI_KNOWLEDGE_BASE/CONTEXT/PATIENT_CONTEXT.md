@@ -447,3 +447,14 @@ was already `nullable|string|max:255` and `PatientUpdateRequest.php:26` now matc
 string → null) no longer 422s. No backend code dedupes on `patients.patient_id` — every `where('patient_id', …)` hit is
 `patient_tests.patient_id` (FK). The SPA validates the format only when a value is entered (`usePatientForm.js:130-135`);
 the asterisk is gone from `PatientFormFields.jsx:283`.
+
+---
+
+## 2026-10-28 resend test email (uncommitted)
+
+`POST api/resend-test-link` (`PatientController::resendTestLink`, `API-087`) now stamps `patient_tests.last_resent_at`,
+writes audit event `test.link_resent` (details: Test, Resend Count, Patient Reference = patient id; **no email address**)
+and returns `{resend_count, last_resent_at}`. `PatientTestTransformer` exposes `last_resent_at` (latest of the two eye rows
+for a paired test). The Patient Test List button reads "Resend Test Email" and shows "Resent <date>". Full detail:
+[INVITATION_CONTEXT](INVITATION_CONTEXT.md#2026-10-28-qa-fixes-uncommitted). This change did not touch the
+ownership checks of that endpoint.
