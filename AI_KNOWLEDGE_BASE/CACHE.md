@@ -24,7 +24,7 @@ it up with no deploy.
 someone runs `php artisan cache:clear`. That is the first thing to check when a correctly configured
 portal still shows no source.
 
-### A lock, not a value — `enterprise-enquiry-lock:{userId}` (WS-698, unmerged)
+### A lock, not a value — `enterprise-enquiry-lock:{userId}` (WS-698, merged)
 
 `ContactController::submit()` takes `Cache::lock('enterprise-enquiry-lock:'.$userId, 90)->block(10)` around an enterprise
 enquiry's check → HubSpot send → mark, so a double click files one ticket. It lives in `cache_locks`; the 24 h limit itself

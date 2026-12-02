@@ -537,13 +537,27 @@ the user-panel credit page, header chip, checkout and payment form (`CreditPage.
   Audit rows store the backend's label text, so history cannot be rewritten; the SPA relabels on display.
 - Copy-only change: `AddCredits.test.js` and `AuditDetailSections.test.js` were updated; no other behaviour moved.
 
-## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, pushed — unmerged)
+## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, merged)
 
-Branches: TCV-Backend `feat/WS-698-credits-checkout-develop` (PR #397 → `develop`), TCV-Frontend
-`feat/WS-698-credits-popup-develop` (PR #519 → `develop`), TCV-Website `feat/WS-698-organization-plan-copy`
-(from `website-integration`, no PR yet — see [WEBSITE.md](../WEBSITE.md#organization-plan-copy--take-the-test-ws-698-2026-12-02)).
-**Merge Backend first**: the SPA reads fields the old API does not send. Plan, QA matrix and ACs live in the
-workspace's `.claude/plans/ws-698-credits-popup-followups.md`.
+**Status (2026-12-02): merged to `develop` and to `QA`.**
+
+| Repo | `develop` | `QA` |
+|---|---|---|
+| TCV-Backend | PR #397 (`feat/WS-698-credits-checkout-develop`) | #398 and #399 |
+| TCV-Frontend | PR #519 (`feat/WS-698-credits-popup-develop`) + #520 (`fix/WS-698-popup-overlay-logout-replace-develop`) | #521 and #522 |
+| TCV-Website | PR #57 (`feat/WS-698-organization-plan-copy`) into `website-integration` | — (see [WEBSITE.md](../WEBSITE.md#organization-plan-copy--take-the-test-ws-698-2026-12-02)) |
+
+**Deploy Backend first and run its migration** (`users.enterprise_enquiry_sent_at`): the SPA reads fields the old API does not send.
+Plan, QA matrix and ACs live in the workspace's `.claude/plans/ws-698-credits-popup-followups.md`.
+
+### ☠️ Getting this onto QA — duplicate commits conflict (2026-12-02)
+QA already held the **first iteration** of this feature under different commit IDs (it had been cherry-picked there: Frontend `fc8599e`, `eb0729a`;
+Backend `68943582`; plus the earlier #392 / #515 merges). Merging `develop` therefore reported conflicts on exactly those files — Backend
+`ContactController.php` (1 hunk) and Frontend `GetCreditsPopup.js`/`.scss`/`.test.js` (add/add), `Home.js`, `PaymentForm.js`. In every case
+`develop`'s side is a strict superset (the QA side was the older version of the same lines), so the resolution is **take `develop`'s file**;
+QA-only content (workflows such as `uat-prod.yml`, Stripe tweaks, `rehost_organization_test_urls`) is untouched. The conflicting PRs #398 / #521
+were superseded by pre-resolved merge branches `merge/develop-into-QA-ws-698` (#399 / #522). **Lesson:** cherry-picking a feature onto QA and
+later merging `develop` makes the same change conflict; prefer merging `develop` (or a feature branch) rather than cherry-picking.
 
 ### What the user sees
 `GetCreditsPopup` (`src/pages/UserPannel/GetCreditsPopup/`) opens on the dashboard **Home** only. Plan step is
@@ -598,6 +612,15 @@ finished meanwhile, the real 429 (with the date) is returned instead.
   payment step in a second tab mid-payment, and a logout in one tab re-opened the popup in others). Home reads the flag
   on load / when user or token changes; a tab already open keeps its popup until its next load.
 - The key holds a UI preference, not a secret; the user id is already in the `auth` localStorage entry, so no encryption.
+
+### Review-round follow-ups (Frontend #520, `c799798`)
+- Confirmation popups opened from the credits modal (`showPopup`) share Bootstrap's z-index with it, so their backdrop sat *behind* the modal and
+  dimmed nothing. `STACKED_POPUP_OPTIONS` (`overlayClassName: "popup-style gcp-stacked-popup"`, `backdropClassName: "gcp-stacked-backdrop"`) lifts them
+  above the modal (backdrop 1060, popup 1065 vs the modal's 1055). Pass it to **every** `showPopup` call inside the popup.
+- The greyed "Sent" wrapper fills its grid column so it keeps the width of "Contact Us" / "Select Plan".
+- `useLogOut` navigates with `navigate("/login", { replace: true })`, so Back from the login page does not return to the signed-out dashboard.
+- The "Credits are valid for 12 months" line was removed from the popup (`d4f85a6`); purchases are written with `has_expiry = false`, so the copy was a promise the
+  backend did not keep. Ticks on the highlighted plan are white; the enterprise row stacks on narrow screens.
 
 ### No flash after a purchase
 `markPurchased` (`userCreditSlice.js`) sets `hasPurchased = true` and bumps `balanceVersion` (dropping any older read

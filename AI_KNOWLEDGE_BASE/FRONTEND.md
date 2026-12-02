@@ -1168,9 +1168,9 @@ Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationMod
 - Backend counterparts: [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#2026-10-28-qa-fixes-uncommitted),
   [AUTH_CONTEXT](CONTEXT/AUTH_CONTEXT.md#2026-10-28-qa-fixes-uncommitted).
 
-## Get Test Credits popup (WS-698, 2026-12-02, PR #519 — unmerged)
+## Get Test Credits popup (WS-698, 2026-12-02, merged: PR #519 + #520 to `develop`, #521/#522 to `QA`)
 
-Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged). The parts you will trip over in the SPA:
+Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged). The parts you will trip over in the SPA:
 
 - **Gate is in `Home.js`**, not in the popup; the popup is controlled (`show`, `onClose`). New slice fields:
   `userCredits.hasPurchased` (`null` until read — fails closed) and `enterpriseEnquirySent`.

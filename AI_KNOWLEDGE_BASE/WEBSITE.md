@@ -695,7 +695,7 @@ element with its own matching radius, or a pseudo-element before reaching for `o
 
 ## Organization plan copy & Take the Test (WS-698, 2026-12-02)
 
-Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integration` (**not** `WS-689`), pushed, no PR yet.
+Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integration` (**not** `WS-689`) — **merged into `website-integration`** as PR #57 (2026-12-01).
 
 **Copy: "Unlimited" → "Organization plan"** (display strings only):
 - `Pricing.jsx` Large Orgs card: `name: 'Organization'`, `credits: '1,000+'`, compare-table credits `1,000+`, "Call … for custom
@@ -718,4 +718,4 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
 - ☠️ **The Header "Pricing" nav buttons must stay `navigate('/pricing')`** — a bulk replace once pointed them at the dashboard.
 - ⚠️ **Not converted yet (decided to leave until tested):** `Sidebar` (Home), `TestsSidebar` (`/test/*`), `ColorblindnessSidebar` (`/colorblindness/*`),
   `Hero` and `HeroCarousel` (Home), `ColorPerceptionDemo` (`/colorblindness/how-people-see`), `TestingPath`. Signed-in users clicking those still land on `/pricing`.
-- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) — this site never has to clear it.
+- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged) — this site never has to clear it.

@@ -183,10 +183,10 @@ recreates them. **Only `discount_code_users` is live.**
   raw legacy text behind `country_id` / `state_id`. NULL means the account was created in the new
   system. Both are in `User::$hidden`
   ([DATA_MIGRATION_CONTEXT](CONTEXT/DATA_MIGRATION_CONTEXT.md#legacy-countrystate-resolution-ws-459-pr-282)).
-- **`users.enterprise_enquiry_sent_at`** (`2026_12_02_000001`, WS-698, pushed — unmerged) — nullable timestamp, cast `datetime`.
+- **`users.enterprise_enquiry_sent_at`** (`2026_12_02_000001`, WS-698, merged to `develop` and `QA`) — nullable timestamp, cast `datetime`.
   When the user last sent an enterprise-plan enquiry: backs the one-per-24 h limit **and** "never show the get-credits
   popup again". A column rather than a cache key so `cache:clear` on deploy cannot reset it. Written only after HubSpot
-  accepts the enquiry ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged)).
+  accepts the enquiry ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged)).
 - `Schema::defaultStringLength(191)` is set in `AppServiceProvider::boot()` — a legacy MySQL index-length
   workaround. A `string` column is 191 chars unless you say otherwise.
 - **Data migrations that edit seeded content must match on the old value, not overwrite.** `email_template`

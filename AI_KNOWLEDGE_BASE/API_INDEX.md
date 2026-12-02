@@ -30,7 +30,7 @@ non-`api/` routes in `routes/web.php`. The SPA is served at `/app`, so a full UR
 | `api/dropdown/*`, `api/countries-with-states`, `api/restricted-ips`, `api/price-details` | ~12 | mixed | reference data |
 | `api/access-check` | 1 | **public** (closure) | `ws-449` SPA boot gate, 2026-09-14. No logic: the global `RestrictIpMiddleware` answers `IP_RESTRICTED` before the closure runs, so reaching it *is* the "allowed" signal. ⚠️ **No SPA caller on `develop`** |
 | `api/test-email-templates/*`, `api/user-email-template` | 6 | `auth:sanctum` | |
-| `api/contact` | 2 | `auth:sanctum` (+ `throttle:10,1` on the `POST`) | the **only** throttled route. ⭐ WS-698 (unmerged) adds `GET api/contact/enterprise-status` → `{sent, available_at}`; an enterprise `POST` can return **429** / **409** — see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) |
+| `api/contact` | 2 | `auth:sanctum` (+ `throttle:10,1` on the `POST`) | the **only** throttled route. ⭐ WS-698 (merged) adds `GET api/contact/enterprise-status` → `{sent, available_at}`; an enterprise `POST` can return **429** / **409** — see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged) |
 
 ## Request conventions
 
