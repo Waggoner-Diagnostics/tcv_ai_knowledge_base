@@ -97,6 +97,11 @@ One method, `submitEnquiry()`, called from `ContactController::submit()`
 (`POST api/contact`, `auth:sanctum`, `throttle:10,1` — the only throttled route in the app). A failure
 returns 500 **with the exception message in the response body**; that is the only place a third-party
 error reaches a client verbatim.
+**Optional `phone` and `enquiry_type` (WS-698, 2026-12-02, backend `6894358`, not pushed).** `ContactFormRequest` accepts `phone`
+(nullable, max 30) — `HubSpotService` already mapped it to the contact and ticket body — and `enquiry_type` (nullable, only `enterprise`).
+`ContactController` turns `enterprise` into the subject prefix **"Enterprise Plan Enquiry"** (default "Enquiry"; the distributor form uses
+"Distributor Enquiry"). Sent by the credits popup's Enterprise ▸ Contact Us ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md)); the Contact page
+sends neither. Neither field is stored or audited. Tests in `ContactFormTest`.
 
 ☠️ **Empty properties are stripped before the upsert, on purpose.** `submitEnquiry()` runs the property
 array through `array_filter(… !== '' && !== null)` before searching HubSpot. The upsert path **PATCHes

@@ -530,3 +530,27 @@ the user-panel credit page, header chip, checkout and payment form (`CreditPage.
 - The **Audit Trail** is the exception that needs a map — see [AUDIT_TRAIL_FRONTEND_CONTEXT](AUDIT_TRAIL_FRONTEND_CONTEXT.md#test-credits-labels-in-the-detail-modal-2026-11-04-merged-frontend-pr-461).
   Audit rows store the backend's label text, so history cannot be rewritten; the SPA relabels on display.
 - Copy-only change: `AddCredits.test.js` and `AuditDetailSections.test.js` were updated; no other behaviour moved.
+## "Get Test Credits" popup on first landing (WS-698, 2026-12-02, branch `feat/WS-698-register-credits-popup`, not pushed)
+
+**Frontend-only purchase entry; no new route and no new payment endpoint.** Flow 1 (approved): website popup / `/app/register`
+sign up → verify email → login → `/user-panel`. `Home.js` shows `GetCreditsPopup` while
+`user.usertype === USER_ROLES.CUSTOMER && !state.auth.isSuperAdminLogin && userCredits.initialized && Number(credits) === 0`
+(every landing while the balance is 0; the plan-step X only hides it until the next visit). `/app/register` keeps the single form.
+
+- **Plan step** (`pages/UserPannel/GetCreditsPopup/`): Personal 1 / Small Org 10 / Mid-Size 100 + an Enterprise row. Prices come from `fetchPricing`
+  tiers (`/api/price-details`), **not** hard-coded, so a tier change in admin moves the popup. Close X + Escape work here only.
+- **Payment step** reuses the existing checkout: `<Checkout embedded checkoutData={order} onBack>` → `PaymentForm` → `/user-panel/payment-status`.
+  No close button, no Escape, backdrop is static; **Go Back** returns to the plans. `Checkout` takes `embedded`/`checkoutData`/`onBack`
+  and skips its redirect + popstate guards when embedded; its `checkoutState` carries `returnTo: '/user-panel'`, which `PaymentForm`
+  (free order) and `PaymentStatus` (success + retry) use instead of `/user-panel/credit`. Retry re-opens the popup via
+  `location.state.reopenCheckout`. `/user-panel/checkout` itself is unchanged for the standalone path.
+- **Enterprise ▸ Contact Us** no longer navigates: it `POST api/contact` with the sign-up profile (`first_name, last_name, email, company_name,
+  address, city, state_id, country_id, zip_code`) + `phone` (from `users.phone_no`, only if saved — signup does not collect it) +
+  `enquiry_type: 'enterprise'`. Falls back to `/user-panel/contact` when a required profile field is empty. Button turns "Sent" and
+  disables after success. See [THIRD_PARTY ▸ HubSpot](../THIRD_PARTY.md#hubspot).
+- ☠️ **Promise the backend does not keep (deferred until manager approval):** the popup says credits are "valid for 12 months from the date of
+  purchase", but purchases are written with `has_expiry = false` (`BasePaymentProvider::addUserCredits` →
+  `$paymentData['has_expiry'] ?? false`; the free-order path in `PaymentController` ~355 calls `Credits::addCreditsToUser` with no expiry).
+  Until `has_expiry` + a +1 year date are set there, the copy is not enforced.
+- Local dev has no Stripe: the payment step shows "Setup intent creation failed: STRIPE_APP_SOURCE is not configured". Verify payment on a dev instance.
+- Tests: `GetCreditsPopup.test.js` (6). Needs a virtual `react-router-dom` mock (CRA Jest cannot resolve v7).
