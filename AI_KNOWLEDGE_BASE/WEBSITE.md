@@ -655,3 +655,30 @@ is what the design intended.
 image bleed — placed as a *child* of a rounded container that animates a transform or sits under a
 `backdrop-filter` is at risk of the same square-corner artifact. Reach for a background, an inset
 element with its own matching radius, or a pseudo-element before reaching for `overflow-hidden`.
+
+## Organization plan copy & Take the Test (WS-698, 2026-12-02)
+
+Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integration` (**not** `WS-689`), pushed, no PR yet.
+
+**Copy: "Unlimited" → "Organization plan"** (display strings only):
+- `Pricing.jsx` Large Orgs card: `name: 'Organization'`, `credits: '1,000+'`, compare-table credits `1,000+`, "Call … for custom
+  packages", payment note "For Organization plans, …". ☠️ The card renders **`{plan.name} plan`**, so the name is `Organization`,
+  giving "Organization plan · 12 Months" (`'Organization Plan'` would show "Organization Plan plan"). **The plan `id` stays `'unlimited'`**
+  on purpose — `getCtaHref`, `handlePurchaseClick` and `getCtaLabel` special-case it; never rename it for a copy change.
+- `HowItWorks.jsx` step 1 no longer says "or enterprise unlimited" (still says "Credits never expire" — check against the credits-expiry work);
+  `WhoNeedsTesting.jsx` "Organization plan for large orgs".
+- Deliberately **unchanged**: the SEO description in `app/pricing/page.jsx` ("Enterprise unlimited licensing") and "unlimited retesting" in
+  `HospitalInfoClient.jsx` (a product claim, not a plan).
+
+**"Take the Test" for signed-in users** — `lib/takeTheTest.js` + `components/TakeTheTestButton.jsx`:
+- Signed out: `/pricing`, unchanged (there is **no** checkout modal on `website-integration` — that is WS-689). Signed in: a full navigation
+  to `getDashboardUrl(user)` (`/app/dashboard` for `usertype === 1`, else `/app/user-panel`) — `/app/*` is the SPA, not a Next route, so no
+  `<Link>` client navigation. `getDashboardUrl` moved out of `Header.jsx` into this lib; Header imports it (user menu + `handleTakeTest`).
+- Auth is read from `localStorage.auth` and kept fresh via the `storage` event and `AuthModal`'s `tcv-auth-changed` event.
+- Ctrl/Cmd/Shift/Alt-click and middle-click are **left to the browser** (new tab works on link CTAs). Header CTAs are `<button>`s and cannot open in a new tab.
+- Uses it: Header desktop dropdown + CTA + mobile CTA, `WhoNeedsTesting` Clinicians card, `InfoPageLayout` hero widget, `AdviceClient`,
+  `ParentsClient`, `ProblemsClient`, `SchoolsClient`, `StudentsClient`.
+- ☠️ **The Header "Pricing" nav buttons must stay `navigate('/pricing')`** — a bulk replace once pointed them at the dashboard.
+- ⚠️ **Not converted yet (decided to leave until tested):** `Sidebar` (Home), `TestsSidebar` (`/test/*`), `ColorblindnessSidebar` (`/colorblindness/*`),
+  `Hero` and `HeroCarousel` (Home), `ColorPerceptionDemo` (`/colorblindness/how-people-see`), `TestingPath`. Signed-in users clicking those still land on `/pricing`.
+- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) — this site never has to clear it.

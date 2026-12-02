@@ -98,6 +98,12 @@ One method, `submitEnquiry()`, called from `ContactController::submit()`
 returns 500 **with the exception message in the response body**; that is the only place a third-party
 error reaches a client verbatim.
 
+⭐ **Enterprise enquiries (`enquiry_type=enterprise`) are limited and locked** (WS-698, 2026-12-02, unmerged): one per user per
+24 h (`users.enterprise_enquiry_sent_at`), under a 90 s per-user cache lock, returning 429 `enterprise_enquiry_limit` /
+409 `enterprise_enquiry_in_progress`. Only that path calls `HubSpotService::withBoundedTimeouts()` (15 s request / 5 s
+connect); every other HubSpot caller — `DistributorController`, plain enquiries — keeps Laravel's default timeout. Full
+rules: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged).
+
 ☠️ **Empty properties are stripped before the upsert, on purpose.** `submitEnquiry()` runs the property
 array through `array_filter(… !== '' && !== null)` before searching HubSpot. The upsert path **PATCHes
 the whole array onto an existing contact**, so an empty value would overwrite whatever the CRM already

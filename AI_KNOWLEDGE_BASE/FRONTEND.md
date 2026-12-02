@@ -1153,3 +1153,20 @@ Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationMod
 
 - `exportUserTestsTable` / `exportTestTakerHistory` (only these two, `userTestsTableSlice.js:21-38`, `:141-146`) parse a Blob error body into `{message}` (`exportErrorPayload`: `message`, else first `errors` entry, else `err.message`). Their `rejected` case does not write `s.error`; `UserTests.js` `runDownload` (`:162-168`) shows the one popup. Discount Code and `userTestsReportSlice` exports are unchanged.
 - `TestEmailTemplates.js`: if `available` is empty after load it falls back to `test_link` / `org_test_link`; if still nothing it shows "No email templates could be loaded." with a Retry button. For non-Super-Admins `available` carries no account-email entries (backend gating). The fallback only runs once `templates.test_link || templates.org_test_link` has loaded (`loaded`/`options` memo); before that, or after a failed fetch, the empty state shows. Covered by `TestEmailTemplates.test.js` (`:82` fallback, `:91` empty state + Retry).
+
+## Get Test Credits popup (WS-698, 2026-12-02, PR #519 — unmerged)
+
+Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged). The parts you will trip over in the SPA:
+
+- **Gate is in `Home.js`**, not in the popup; the popup is controlled (`show`, `onClose`). New slice fields:
+  `userCredits.hasPurchased` (`null` until read — fails closed) and `enterpriseEnquirySent`.
+- **Dismissal flag = `src/constants/creditsPopup.js`**: `localStorage` `tcv_credits_popup_dismissed:<userId>` whose value is a
+  fingerprint of the login token. It is read by the **marketing site's** login too (shared localStorage), which is why it is
+  token-tied rather than cleared on logout. `AxiosInstance`'s 401 branch, `loginUser.fulfilled` and `logoutSuccess` call
+  `clearCreditsPopupDismissed()` as tidy-up. Do not add a `storage` listener (closes the payment step mid-payment).
+- **`markPurchased`** must be dispatched on any new payment-success path, or Home flashes the popup until the balance refresh lands.
+- `PaymentStatus` labels follow `checkoutState.returnTo`: set (popup orders, `'/user-panel'`) ⇒ "Go to Home now", else "Go to Credits now".
+- `src/apis/miscApis.js`: `getEnterpriseEnquiryStatus()` (`GET api/contact/enterprise-status`, `skipErrorPopup`); `submitContactForm`
+  already passes `skipErrorPopup`, so the 429/409 handling is in `GetCreditsPopup.contactEnterprise`.
+- Tests: `GetCreditsPopup.test.js`, `constants/creditsPopup.test.js`, `userCreditSlice.test.js`. `Home.js` gating has no test.
+  ⚠️ `src/App.test.js` fails on a clean checkout (cannot resolve `react-router-dom`) — unrelated.

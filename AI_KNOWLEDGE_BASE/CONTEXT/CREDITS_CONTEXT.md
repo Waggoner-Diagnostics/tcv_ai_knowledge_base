@@ -536,3 +536,85 @@ the user-panel credit page, header chip, checkout and payment form (`CreditPage.
 - The **Audit Trail** is the exception that needs a map — see [AUDIT_TRAIL_FRONTEND_CONTEXT](AUDIT_TRAIL_FRONTEND_CONTEXT.md#test-credits-labels-in-the-detail-modal-2026-11-04-merged-frontend-pr-461).
   Audit rows store the backend's label text, so history cannot be rewritten; the SPA relabels on display.
 - Copy-only change: `AddCredits.test.js` and `AuditDetailSections.test.js` were updated; no other behaviour moved.
+
+## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, pushed — unmerged)
+
+Branches: TCV-Backend `feat/WS-698-credits-checkout-develop` (PR #397 → `develop`), TCV-Frontend
+`feat/WS-698-credits-popup-develop` (PR #519 → `develop`), TCV-Website `feat/WS-698-organization-plan-copy`
+(from `website-integration`, no PR yet — see [WEBSITE.md](../WEBSITE.md#organization-plan-copy--take-the-test-ws-698-2026-12-02)).
+**Merge Backend first**: the SPA reads fields the old API does not send. Plan, QA matrix and ACs live in the
+workspace's `.claude/plans/ws-698-credits-popup-followups.md`.
+
+### What the user sees
+`GetCreditsPopup` (`src/pages/UserPannel/GetCreditsPopup/`) opens on the dashboard **Home** only. Plan step is
+closable (X / Escape); the payment step (embedded `Checkout`) is not — use Go Back. The enterprise card's
+**Contact Us** files the enquiry straight into HubSpot with the sign-up profile (same `POST api/contact`), falling
+back to `/user-panel/contact` when the profile is incomplete. Success copy: **"Request Submitted!" / "Thanks for your
+query, our sales team will get back to you within 24 hours."**; OK closes the whole popup.
+
+### When it shows — `Home.js`, ALL of these
+`!dismissed` · credits loaded (`initialized`) · customer · **not impersonating** · `credits === 0` ·
+`hasPurchased === false` · `!enterpriseEnquirySent`. A Super Admin never sees it (intended).
+
+### New API fields (`GET api/user/credits`, `UserController::getUserCredits`)
+| Field | Meaning |
+|---|---|
+| `has_purchased` | `Credits` row **or** `Transaction` row exists for the user — ever. True for purchased, admin-granted, unlimited, expired or revoked credits, even at balance 0. ☠️ Despite the name it is "ever had credit history", not "paid" |
+| `enterprise_enquiry_sent` | `users.enterprise_enquiry_sent_at !== null` — stays true **forever**, so a user who has asked sales never gets the popup again |
+
+Slice (`userCreditSlice.js`): `hasPurchased` is `null` until a read lands (**fails closed** — old backend ⇒ popup
+never shows); `enterpriseEnquirySent` defaults `false`. Both reset by `logoutSuccess` and identity change.
+
+### Enterprise enquiry rules (Backend, `ContactController`)
+- One `enquiry_type=enterprise` enquiry per user per **rolling 24 h**; plain contact enquiries are never limited.
+- State is a **DB column**, `users.enterprise_enquiry_sent_at` (migration `2026_12_02_000001`) — *not* the cache, so a
+  deploy's `cache:clear` (`entrypoint.sh`) cannot reset it. (Earlier design used a cache key; replaced in review.)
+- Written **only after HubSpot accepts** the enquiry, via a query-builder update (no model events, `updated_at`
+  untouched). A failed send never locks the user out.
+- A per-user **cache lock** (`enterprise-enquiry-lock:{userId}`, 90 s, `Cache::lock()->block(10)`) serialises
+  check → send → mark so a double click files one ticket. 90 s must outlast a send: `HubSpotService::withBoundedTimeouts()`
+  caps each HubSpot request at 15 s (5 s connect) and a send is ≤ ~4 requests. ⚠️ The timeouts are **opt-in and used only
+  here** — `DistributorController` and plain enquiries keep Laravel's 30 s default.
+- `GET api/contact/enterprise-status` → `{ sent, available_at }` (`sent` is the **24 h window**, not "ever").
+- Refusals (both carry `error_code`; the SPA branches on it):
+
+| Status | `error_code` | Meaning | SPA |
+|---|---|---|---|
+| 429 | `enterprise_enquiry_limit` | already sent in the last 24 h; body has top-level `available_at` | greyed **Sent** + tooltip |
+| 409 | `enterprise_enquiry_in_progress` | the lock wait (10 s, `services.hubspot.enterprise_lock_wait_seconds`) timed out while a first send is still running and nothing is recorded yet | "Still sending" popup, button stays usable |
+
+☠️ A lock timeout is **not** "already submitted": if the first send then fails nothing was filed. If the first send
+finished meanwhile, the real 429 (with the date) is returned instead.
+
+### Dismissal flag — once per login, across tabs AND apps (`src/constants/creditsPopup.js`)
+- `localStorage` key `tcv_credits_popup_dismissed:<userId>`; the **value is a fingerprint of the login token**
+  (`t<sanctum row id>`, the part before `|`; the secret is never stored; non-Sanctum tokens get an FNV hash).
+- Why tied to the token: the marketing site and the dashboard share the browser's localStorage in production, and the
+  website's sign-in modal (`AuthModal.jsx`) / header logout never touch the dashboard's flag. Every sign-in mints a new
+  token, so the old flag stops matching — **no sign-in/out path in either app has to clear it**.
+  `loginUser.fulfilled`, `logoutSuccess` and the `AxiosInstance` 401 branch also call `clearCreditsPopupDismissed()`,
+  as tidy-up only.
+- ☠️ **Not `sessionStorage`** (per tab: a new tab re-showed it) and **no cross-tab `storage` listener** (it closed the
+  payment step in a second tab mid-payment, and a logout in one tab re-opened the popup in others). Home reads the flag
+  on load / when user or token changes; a tab already open keeps its popup until its next load.
+- The key holds a UI preference, not a secret; the user id is already in the `auth` localStorage entry, so no encryption.
+
+### No flash after a purchase
+`markPurchased` (`userCreditSlice.js`) sets `hasPurchased = true` and bumps `balanceVersion` (dropping any older read
+still in flight) as soon as a payment succeeds — `PaymentStatus.js` after confirm, and the free-order path of
+`PaymentForm.js` (which now also awaits `fetchUserCredits()` before navigating). Without it Home briefly rendered with
+"balance 0, never purchased" and the popup flashed open. Orders started from the popup carry `returnTo: '/user-panel'`,
+so the status page says **"Redirecting to home…" / "Go to Home now"** instead of "credits".
+
+### "Sent" state (`GetCreditsPopup.js`)
+Driven by `getEnterpriseEnquiryStatus()` on open and by a 429. It is `availableAt` in the **future** — compared with the
+clock and re-rendered at expiry, so a tab left open past 24 h (or reopened modal) does not stay greyed. The tooltip sits
+on a focusable wrapper `<span>` (a disabled button fires no hover/focus) with hover, focus and click triggers for mobile.
+
+### Tests added
+Backend: `ContactFormTest` (+12: limit/429, after 24 h, failed send not counted, plain unaffected, per-user, status, status auth,
+in-progress 409, lock-timeout-after-success, survives `Cache::flush()`, column only on success, status after 24 h),
+`Credits/UserCreditsHasPurchasedTest` (6), `Unit/Services/HubSpotServiceTimeoutTest` (2). Frontend: `GetCreditsPopup.test.js`
+(copy, OK closes, Sent from status, 429, expired window, 409, failed status), `constants/creditsPopup.test.js` (7),
+`userCreditSlice.test.js` (+`hasPurchased`, `enterpriseEnquirySent`, `markPurchased`). Not covered: `Home.js` gating, a
+truly concurrent double submit, the migration on MySQL.
