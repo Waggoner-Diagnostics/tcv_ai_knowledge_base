@@ -344,9 +344,9 @@ The image tag is the **8-character commit SHA**. Redeploying the same commit reu
 |---|---|---|
 | `/advice/*` (5) · `/colorblindness/*` (9) | `InfoPageLayout` | props: `breadcrumb`, `badge`, `heading`, `subheading`, `sections[]`, `sidebar` |
 | `/test/*` (9) | `app/test/layout.jsx` + `TestsSidebar` | gradient hero |
-| `/terms-of-service` · `/refund-policy` · `/accessibility` (PR #43, pending) | `InfoPageLayout` | sidebar = `LEGAL_SIDEBAR`; see [Legal pages](#legal-pages--terms-refund-accessibility-2026-11-24-pr-43) |
+| `/terms-of-service` · `/refund-policy` · `/accessibility` (PR #43, pending) | `InfoPageLayout` (gradient hero since ws-713) | sidebar = `LEGAL_SIDEBAR`; see [Legal pages](#legal-pages--terms-refund-accessibility-2026-11-24-pr-43) |
 | `/`, `/about`, `/pricing`, `/distributors`, `/distributors/signup` | root layout | bespoke |
-| `/faqs` (Learn → FAQs) · `/test/faqs` (FAQs on Tests) | `InfoPageLayout` via `views/FaqClient.jsx` | two fixed, ordered lists — see [FAQ split](#faq-split-and-order--ws-713-2026-12-07-branch-ws-713-unmerged) |
+| `/faqs` (Learn → FAQs) · `/test/faqs` (FAQs on Tests) | `InfoPageLayout` via `views/FaqClient.jsx` | two fixed, ordered lists — see [FAQ split](#faq-split-and-order-gradient-page-headers--ws-713-2026-12-07-branch-ws-713-unmerged) |
 
 Two React contexts, no Redux/Zustand:
 
@@ -625,6 +625,13 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
     Which case production is in is still not confirmed. The real fix is unchanged: narrow
     `set_real_ip_from` to the LB's range ([S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert)).
     Once that is done `$remote_addr` is the right key in both cases.
+15. ☠️ **An unstyled or out-of-date page on `localhost:3001` is usually the dev server or the tab, not the code** (ws-713, 2026-12-07).
+    - *Unstyled* (Times font, blue underlined links, only inline-style gradients showing) = `/_next/static/css/app/layout.css`
+      is **404**. Seen when a `next build` ran into the same `.next` (`BUILD_ID`, `standalone/` appear) while `yarn dev` was
+      up. Fix: stop dev, delete `.next`, restart. Don't `yarn build` while a dev server is running.
+    - *Old version after a dev-server restart* (e.g. the white hero after `de6951d`): the tab still runs the previous
+      server's client bundle and router cache, so client-side navigation keeps rendering stale pages. `curl` the URL to see
+      what the server really sends; then Ctrl+Shift+R, or DevTools → Network → Disable cache.
 
 ---
 
@@ -724,10 +731,10 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
 
 ---
 
-## FAQ split and order — ws-713 (2026-12-07, branch `ws-713`, unmerged)
+## FAQ split and order, gradient page headers — ws-713 (2026-12-07, branch `ws-713`, unmerged)
 
-Commit `f9bd560` on branch `ws-713` (cut from `website-integration`; **not merged yet** — the generated indexes
-were **not** regenerated and will not show `views/FaqEntries.jsx` until it lands). Client-supplied lists fix
+Commits `f9bd560` (FAQ lists) and `de6951d` (page headers) on branch `ws-713` (cut from `website-integration`;
+**not merged yet** — the generated indexes were **not** regenerated and will not show `views/FaqEntries.jsx` until it lands). Client-supplied lists fix
 which question appears on which page, and in what order.
 
 **Before:** one array in `FaqClient.jsx` plus `LEGACY_FAQS`, each entry tagged `topic: 'general' | 'test'`,
@@ -755,6 +762,14 @@ comparable to?" went `/test/faqs` → `/faqs`. No question was added or dropped;
 - Meta descriptions were rewritten to match: `/faqs` now describes colour-vision-deficiency topics (no more "pricing");
   `/test/faqs` lists Ishihara compatibility, validity, pricing, LMS integration (no more "comparisons").
 - Verified 2026-12-07 on `next dev` (localhost:3001): both pages 200, rendered question order and schema matched the lists.
+- **`InfoPageLayout`'s hero is now always the blue gradient** (ws-713, `de6951d`, 2026-12-07): the white
+  editorial hero (left accent border, dark text) is **gone**; the gradient + dot-grid hero is copied from `app/colorblindness/layout.jsx`.
+  Pages it changed: `/faqs`, `/about`, `/distributors`, `/distributors/signup`, `/terms-of-service`, `/refund-policy`, `/accessibility`.
+  ☠️ Two copies of that hero exist (`InfoPageLayout` and `app/colorblindness/layout.jsx`) — change one, change both. `app/test/layout.jsx`,
+  `AdviceClient`/advice sub-pages and `ContactClient` build their own gradient heroes too; `noHero` pages are unaffected.
+  `/faqs` breadcrumb is Home › Colorblindness (→ `/colorblindness/what-is`) › Frequently Asked Questions; badge stays "Help Center".
+  No page file changed for this — it is one layout edit. A page that still shows the white hero is a stale browser tab (trap 15).
+- `/advice` H1 (`views/AdviceClient.jsx`) is now just "Common Issues & Solutions" — the "Helpful Advice:" prefix was removed (ws-713, 2026-12-07, uncommitted at time of writing); the badge and breadcrumb still say "Helpful Advice".
 
 Earlier ws-713 commits on the same branch (2026-12-04):
 - `61566b9` `HeroCarousel` slide badges: "Used in `${COUNTRY_COUNT}` Countries" and "Clinically Diagnostic".
