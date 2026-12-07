@@ -345,7 +345,8 @@ The image tag is the **8-character commit SHA**. Redeploying the same commit reu
 | `/advice/*` (5) · `/colorblindness/*` (9) | `InfoPageLayout` | props: `breadcrumb`, `badge`, `heading`, `subheading`, `sections[]`, `sidebar` |
 | `/test/*` (9) | `app/test/layout.jsx` + `TestsSidebar` | gradient hero |
 | `/terms-of-service` · `/refund-policy` · `/accessibility` (PR #43, pending) | `InfoPageLayout` | sidebar = `LEGAL_SIDEBAR`; see [Legal pages](#legal-pages--terms-refund-accessibility-2026-11-24-pr-43) |
-| `/`, `/about`, `/faq`, `/pricing`, `/distributors`, `/distributors/signup` | root layout | bespoke |
+| `/`, `/about`, `/pricing`, `/distributors`, `/distributors/signup` | root layout | bespoke |
+| `/faqs` (Learn → FAQs) · `/test/faqs` (FAQs on Tests) | `InfoPageLayout` via `views/FaqClient.jsx` | two fixed, ordered lists — see [FAQ split](#faq-split-and-order--ws-713-2026-12-07-branch-ws-713-unmerged) |
 
 Two React contexts, no Redux/Zustand:
 
@@ -504,7 +505,8 @@ only the five naming files. `.env.example` must keep `API_URL=http://localhost:8
 
 Two more content claims are flagged unverified and still live on the FAQ page: the **"U.S. Army"** and
 **"Kaiser Permanente"** customer references. Treat them as unconfirmed until someone with authority says
-otherwise.
+otherwise. *(2026-12-07, checked during ws-713: neither string appears anywhere in the website's `app/`,
+`views/`, `components/` or `lib/` on branch `ws-713` — they are no longer live. Re-check before re-adding them.)*
 
 ---
 
@@ -534,7 +536,7 @@ it would mean ~400 hard-coded `href`s, every `canonical`, and the `pathname === 
 - **Decided not to rebuild** `tcv-pediatric-test-instruction.php`, `test-listing-visitor.php`, `test-instruction.php?type=sample`
   and `sample-test-ques.php` (pediatric pages were removed in TCV-13; the others are test-player screens). They 301 to the nearest page
   (`/test/overview`, `/test/overview`, `/test/instructions`, `/test/examples`) — a guess the SEO owner has not signed off.
-- Old-site content was restored on `/faq` (8 old Q&As in `views/FaqLegacyEntries.jsx`), `/about`, `/colorblindness/interesting-links`
+- Old-site content was restored on `/faq` (old Q&As in `views/FaqLegacyEntries.jsx` — since ws-713 they are the first nine entries of `LEARN_FAQS` on `/faqs`), `/about`, `/colorblindness/interesting-links`
   and `/colorblindness/anomalous-trichromacy`. The other matched pages were **not** diffed against the old site.
 - The Rabin PowerPoint and "Color Blind Essentials" PDF from Interesting Links are now in `public/downloads/`; the old `/includes/fckeditor/.../file/*` URLs 301 to them (45 redirects total).
 - The old site (`compare.testingcolorvision.com`) has a wrong-name certificate plus HSTS: normal Chrome gives no "Proceed" link; use incognito.
@@ -719,3 +721,45 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
 - ⚠️ **Not converted yet (decided to leave until tested):** `Sidebar` (Home), `TestsSidebar` (`/test/*`), `ColorblindnessSidebar` (`/colorblindness/*`),
   `Hero` and `HeroCarousel` (Home), `ColorPerceptionDemo` (`/colorblindness/how-people-see`), `TestingPath`. Signed-in users clicking those still land on `/pricing`.
 - The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) — this site never has to clear it.
+
+---
+
+## FAQ split and order — ws-713 (2026-12-07, branch `ws-713`, unmerged)
+
+Commit `f9bd560` on branch `ws-713` (cut from `website-integration`; **not merged yet** — the generated indexes
+were **not** regenerated and will not show `views/FaqEntries.jsx` until it lands). Client-supplied lists fix
+which question appears on which page, and in what order.
+
+**Before:** one array in `FaqClient.jsx` plus `LEGACY_FAQS`, each entry tagged `topic: 'general' | 'test'`,
+filtered per page (the TCV-19 split). Order was array order, not the client's.
+**After:** `views/FaqEntries.jsx` exports two explicit, ordered arrays; the `topic` field is gone.
+
+| Page | Nav entry | List | Questions, in order |
+|---|---|---|---|
+| `/test/faqs` (`<FaqClient noHero />`) | The Test → FAQs on Tests | `TEST_FAQS` | Ishihara? · industries requiring normal colour vision · online test vs test book · valid and reliable? · organizations using TCV · LMS integration · cost |
+| `/faqs` (`<FaqClient />`) | Learn → FAQs | `LEARN_FAQS` = `...LEGACY_FAQS` + CCVT comparable | colour normal → deficient? · how a deficient person passes · how people get CVD · treatments · women? · who should be tested · how they see the world · how they cope · how teachers can help · what the Waggoner CCVT is comparable to |
+
+Moves vs before: cost, organizations, LMS and industries went `/faqs` → `/test/faqs`; "What is the Waggoner CCVT
+comparable to?" went `/test/faqs` → `/faqs`. No question was added or dropped; answers moved verbatim.
+"What does PIPHRR stand for?" (WS-668) stays commented out, now inside `TEST_FAQS`.
+
+- **Reorder or move a question by editing `FaqEntries.jsx` only.** `FaqClient` just picks `noHero ? TEST_FAQS : LEARN_FAQS`.
+  `LEGACY_FAQS` order *is* the `/faqs` order for the first nine — reorder inside `FaqLegacyEntries.jsx`.
+- **FAQPage JSON-LD is generated, not hand-written.** `faqSchema(list)` in `FaqEntries.jsx` emits every entry whose
+  `a` is a plain string, or that carries a plain-text `schemaText` (the CCVT entry does — its JSX answer has study links).
+  `/faqs` and `/test/faqs` both render it from their own list, so schema always matches visible questions.
+  ☠️ Before ws-713, `app/faqs/page.jsx` hand-wrote schema for cost/organizations/industries — questions now on the other page.
+  Legacy answers containing JSX (images, lists, links) are **silently left out** of the schema; add a `schemaText` to include one.
+- ☠️ `FaqEntries.jsx` must **not** get `'use client'`: the server `page.jsx` files import the data to build schema, and a
+  client module's exports reach a Server Component as client references, not data.
+- Meta descriptions were rewritten to match: `/faqs` now describes colour-vision-deficiency topics (no more "pricing");
+  `/test/faqs` lists Ishihara compatibility, validity, pricing, LMS integration (no more "comparisons").
+- Verified 2026-12-07 on `next dev` (localhost:3001): both pages 200, rendered question order and schema matched the lists.
+
+Earlier ws-713 commits on the same branch (2026-12-04):
+- `61566b9` `HeroCarousel` slide badges: "Used in `${COUNTRY_COUNT}` Countries" and "Clinically Diagnostic".
+- `6277e41` / `d6b798a` breadcrumbs: hub pages now show the full trail — `/test/overview` is Home › Tests › Color Vision Testing
+  Overview, `/colorblindness/what-is` is Home › Colorblindness › What is Colorblindness? (the middle crumb links to the page
+  itself; the `isWhatIs` special case was removed, `isOverview` stays because the overview hero still uses it).
+  Labels: Distributors → "Become a Distributor", About → "About Testing Color Vision", FAQ → "Frequently Asked Questions".
+- `6f27a9a` `/advice` breadcrumb: Home › Helpful Advice (links to `/advice`, i.e. itself) › Common Issues & Solutions.
