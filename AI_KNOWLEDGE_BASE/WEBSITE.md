@@ -733,7 +733,7 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
 
 ## FAQ split and order, gradient page headers — ws-713 (2026-12-07, branch `ws-713`, unmerged)
 
-Commits `f9bd560` (FAQ lists) and `de6951d` (page headers) on branch `ws-713` (cut from `website-integration`;
+Commits `f9bd560` (FAQ lists), `de6951d` (page headers) and `498d0cc` (`/advice` H1) on branch `ws-713` (cut from `website-integration`;
 **not merged yet** — the generated indexes were **not** regenerated and will not show `views/FaqEntries.jsx` until it lands). Client-supplied lists fix
 which question appears on which page, and in what order.
 
@@ -769,7 +769,7 @@ comparable to?" went `/test/faqs` → `/faqs`. No question was added or dropped;
   `AdviceClient`/advice sub-pages and `ContactClient` build their own gradient heroes too; `noHero` pages are unaffected.
   `/faqs` breadcrumb is Home › Colorblindness (→ `/colorblindness/what-is`) › Frequently Asked Questions; badge stays "Help Center".
   No page file changed for this — it is one layout edit. A page that still shows the white hero is a stale browser tab (trap 15).
-- `/advice` H1 (`views/AdviceClient.jsx`) is now just "Common Issues & Solutions" — the "Helpful Advice:" prefix was removed (ws-713, 2026-12-07, uncommitted at time of writing); the badge and breadcrumb still say "Helpful Advice".
+- `/advice` H1 (`views/AdviceClient.jsx`) is now just "Common Issues & Solutions" — the "Helpful Advice:" prefix was removed (ws-713, `498d0cc`, 2026-12-07); the badge and breadcrumb still say "Helpful Advice".
 
 Earlier ws-713 commits on the same branch (2026-12-04):
 - `61566b9` `HeroCarousel` slide badges: "Used in `${COUNTRY_COUNT}` Countries" and "Clinically Diagnostic".
