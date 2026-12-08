@@ -198,7 +198,12 @@ Both build URLs from a `baseUrl` at runtime, which is why they show as `_scanner
 ☠️ **`createCrudSlice`'s `createItem` appends** (`s.list.push`), so a new row lands **last** whatever
 order the page shows. Restricted IPs (`pages/Setting/RestrictedIps.js`) therefore sorts its rows by `id`
 descending on every list change, so a just-added IP is the first row (`ws-502`, on `develop` 2026-09-17). Its API
-(`RestrictedIpController::index()` → `RestrictedIp::all()`) is still unordered. Pricing, Patients,
+(`RestrictedIpController::index()` → `RestrictedIp::all()`) is still unordered. *(`ws-716`, branch `ws-716`,
+unmerged: the page also adds Name + Description inputs and columns, validates every field at once
+(`abortEarly: false`) and shows each error — client or server `errors.{field}` — under its own input;
+search matches IP, name or description; long labels clamp to two lines with the full text in `title`
+(`.restricted-ips-page__clamp`). ⚠️ Name is required on **update** too, so editing a legacy or
+pre-`ws-716` row's IP forces the admin to name it.)* Pricing, Patients,
 Organisations and the admin slices share this factory, so **fix order per page, not in the factory**.
 
 **`createPaginatedCrudSlice` drops stale list responses (`ws-502`, on `develop` 2026-09-17).** `pending` stores

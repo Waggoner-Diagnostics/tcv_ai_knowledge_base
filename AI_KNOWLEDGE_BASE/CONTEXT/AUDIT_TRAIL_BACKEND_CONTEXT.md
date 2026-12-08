@@ -265,7 +265,7 @@ Grouped by the file that changes. Every method listed was confirmed to exist on 
 | `TestController` | `assignTest` | test started |
 | `TestExecutionService` | `finalizeTestIfCompleted` | test completed — **no result or diagnosis** |
 | `ReportController` | `userTestsReport`, `discountCode`, `getPatientsHavingTests` | exports |
-| `RestrictedIpController` | all mutations | IP allowlist changes |
+| `RestrictedIpController` | all mutations | IP **blocklist** changes. `ws-716` (branch `ws-716`, unmerged): added/removed Details carry `Name` and `Description` after `Ip Address` when set (`auditDetails()`, so a deleted entry stays identifiable); `_updated` logs one change row per field that actually changed among `ip_address`/`name`/`description`, and nothing if none did |
 | `TestEmailTemplateController`, `UserEmailTemplateController` | `update` | email template edits |
 | `ProfileController` | `update` | profile edits |
 | `TestController` | status mutation | test catalogue status change |

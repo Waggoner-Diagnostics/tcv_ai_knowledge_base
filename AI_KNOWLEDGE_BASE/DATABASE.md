@@ -137,7 +137,7 @@ recreates them. **Only `discount_code_users` is live.**
 | `lms_sessions` | `status` is a forward-only state machine; `session_token` is a SHA-256 hash |
 | `password_reset_tokens` | Shared by **two** brokers (`users`, `setup`) — one live token per email |
 | `personal_access_tokens` | `abilities` decides policy outcomes ([AUTHORIZATION.md](AUTHORIZATION.md)) |
-| `restricted_ips` | Read on **every** request by global middleware |
+| `restricted_ips` | Read on **every** request by global middleware. `ws-716` (branch `ws-716`, unmerged; migration `2026_12_07_000001_add_name_and_description_to_restricted_ips`) adds `name` varchar(100) and `description` varchar(255), **both nullable with no backfill** — rows imported from legacy `tcv_ips` (`MigrateBaseData`) and rows added before `ws-716` have `NULL` name even though the API now requires one on add and update |
 
 ## Migration practice
 

@@ -145,6 +145,7 @@ Read the row for the thing you are about to change **before** you change it.
 | `createPaginatedCrudSlice`'s fetch reducers | `listRequestId` compared with `action.meta.requestId` is what stops an old response overwriting a newer sort — credits, `userTestsReport`, `patientTests`. It is strict, so tests load lists through the thunk, not a hand-dispatched `fulfilled` |
 | `UserTestsReportService::buildTransformedTests()` | the patient drill-down **and** its Excel/PDF exports are ordered by `sortTransformedTests()` at the end of it. Filter before that call, never after ([REPORTING_CONTEXT](CONTEXT/REPORTING_CONTEXT.md) trap 7) |
 | `createCrudSlice`'s `createItem` (still `push`) | any page that shows newest first must re-order itself — Restricted IPs does ([FRONTEND.md](FRONTEND.md#redux)) |
+| Restricted-IP `name` / `description` rules (`ws-716`, branch `ws-716`, unmerged) | `RestrictedIpController::labelRules()` **and** `restrictedIpValidationSchema` in `services/validations.js` — two copies of one rule (name 2–100, letters + single spaces = the add-user `nameRegex`; description ≤ 255, no `<`/`>`). ⚠️ Already not identical: the SPA's `nameRegex` uses `\s` (a tab passes), the backend a literal space, so that case surfaces only as a server error under the field |
 
 ---
 
