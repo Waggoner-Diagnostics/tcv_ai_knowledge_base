@@ -13,10 +13,15 @@
 | `app/Http/Controllers/PaymentController.php` | `getCreditHistory()` — the unified view |
 | `app/Http/Requests/CreditsAddRequest.php` | Grant validation |
 | `app/Policies/CreditsPolicy.php` | Only `delete` returns anything but `false`. Since `ws-402` (2026-09-07) it finally reads `$user` — see trap 4 and [S-19](../SECURITY.md#s-19) |
-| `app/Console/Commands/SettleNegativeCreditBalances.php` | `credits:settle-negative-balances`, one-time repair for pre-fix hidden debt. On `develop` since 2026-09-07 — **still nothing schedules it**, run it manually |
+| `app/Console/Commands/SettleNegativeCreditBalances.php` | `credits:settle-negative-balances`, one-time repair for pre-fix hidden debt. On `develop` since 2026-09-07 — **still nothing schedules it**, run it manually. **WS-670:** a no-op once `CREDITS_BALANCE_SOURCE=allocations` |
+| `app/Models/CreditAllocation.php` | **WS-670.** Which grant paid for each spent credit (`credit_allocations`) — see [Credits expiry](#credits-expiry-ws-670-merged-2026-12-10) |
+| `app/Console/Commands/BackfillCreditAllocations.php` | **WS-670.** `credits:backfill-allocations` — one-time replay of past spending onto grants; must run before the balance-source switch |
+| `app/Console/Commands/ExpireUnstartedInvitations.php` | **WS-670.** `invitations:expire-unstarted`, scheduled daily 00:15 UTC — bookkeeping stamp only |
+| `config/credits.php` | **WS-670.** `balance_source` ← `CREDITS_BALANCE_SOURCE` (`legacy` default / `allocations`) |
+| `app/Exceptions/InsufficientCreditsException.php` | **WS-670.** Thrown by `Credits::spend()` when grants cannot cover a spend (→ 402 `INSUFFICIENT_CREDITS`) |
 
 ## Tables
-`credits` (grants) · `credit_consume` (spends) · `transactions` / `transaction_details` (Stripe link)
+`credits` (grants) · `credit_consume` (spends) · `credit_allocations` (**WS-670**: spend → paying grant) · `transactions` / `transaction_details` (Stripe link)
 
 ---
 
@@ -28,6 +33,15 @@ available = Credits::getTotalUserCredit(userId)          // SUM over non-expired
 ```
 
 `Credits::getAvailableCredits(int $userId): int|string` clamps at `max(0, …)`.
+
+⭐ **WS-670 (merged 2026-12-10): that is now only the `legacy` formula.** `config('credits.balance_source')`
+(`CREDITS_BALANCE_SOURCE`) picks it. In `allocations` mode the balance is *what is left on each active grant*,
+read from `credit_allocations`, so a grant expiring loses only its **unused** credits instead of dragging
+already-spent credit out of the client's other grants. Both modes live behind one SQL builder,
+`Credits::balanceQuery($userIds = null, $source = null)` → rows of `user_id, has_unlimited, balance`;
+`getAvailableCredits()` and the user / organisation lists (and their sort-by-credits) all read it — the four
+inline copies of the formula are gone. ☠️ Never write a fifth. Full rules:
+[Credits expiry](#credits-expiry-ws-670-merged-2026-12-10).
 
 **There is no balance column.** Every read is two aggregate queries. Never cache the result across a
 request, and never "correct" a balance by writing a number — write a grant or a consume row.
@@ -41,6 +55,9 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | `has_expiry` / `expiry_date` | expiry is opt-in; `expiry_date >= today` to count — **compared as a DATE, see below** |
 | `is_unlimited_credit` | see below |
 | `coupon_code`, `price_per_credit`, `total_price`, `credited_by` | provenance |
+| `parent_credit_id` | **WS-670.** On a refund (`SOURCE_REVOKED`) or claw-back row: the grant it belongs to, whose expiry it inherits. Null on legacy rows |
+| `amount_paid` / `note` | **WS-670.** Super Admin only — `$hidden` on the model; only `CreditsController::index()/store()` call `makeVisible(Credits::SUPER_ADMIN_FIELDS)`. Null ("-") on grants created before the release. `price_per_credit` / `total_price` stay the list-price figure |
+| `popup_30d_shown_at` / `popup_7d_shown_at` | **WS-670.** When the "credits expiring soon" popup was dismissed for this grant, per window |
 
 ### Spend rows (`credit_consume`)
 | Column | Meaning |
@@ -50,6 +67,8 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | `ref_id` | **JSON array** (cast to `array`) of the ids the spend covers |
 
 `CreditConsume::consume()` records **even for unlimited holders**, deliberately, for audit.
+⭐ **WS-670: no spend path calls it directly any more** — every spend goes through `Credits::spend()`, which
+records the consume row *and* the `credit_allocations` rows saying which grant paid.
 
 ### ⚠️ Expiry is compared DATE-to-DATE, and that changed behaviour
 
@@ -181,6 +200,12 @@ already paid. **If you change how `test_invitation_id` reaches `assignTest`, you
 Only `CreditsController::revokeCredit()` and `cancelUnregisteredInvitation()` refund, and they do it by
 **granting a new row** with `source = SOURCE_REVOKED` — never by deleting a consume row. Refund is
 always **1 credit**, even for a both-eyes (two-row) test, because a monocular pair is one purchase.
+
+⭐ **WS-670: every refund (these two, plus the job's `markFailed()` and `expireStaleInvitations()`) now goes
+through `Credits::refundFor()`**, and "always 1 credit" no longer holds in `allocations` mode: Unlimited-paid
+→ no row, 0 refunded; paying grant already expired → the row is written *born expired*, 0 refunded. The
+cancel / revoke responses carry `credits_refunded` (0/1) and `refund_reason` (`unlimited` · `expired` · null),
+and the audit row records the real count. See [Credits expiry](#credits-expiry-ws-670-merged-2026-12-10).
 
 `revokeCredit()` also sets every test in the group to `abandoned` and expires the invitation so the
 patient's link stops working.
@@ -537,7 +562,7 @@ the user-panel credit page, header chip, checkout and payment form (`CreditPage.
   Audit rows store the backend's label text, so history cannot be rewritten; the SPA relabels on display.
 - Copy-only change: `AddCredits.test.js` and `AuditDetailSections.test.js` were updated; no other behaviour moved.
 
-## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, pushed — unmerged)
+## "Get Test Credits" popup & the enterprise enquiry (WS-698, 2026-12-02, merged: backend PR #397, frontend PRs #519/#520)
 
 Branches: TCV-Backend `feat/WS-698-credits-checkout-develop` (PR #397 → `develop`), TCV-Frontend
 `feat/WS-698-credits-popup-develop` (PR #519 → `develop`), TCV-Website `feat/WS-698-organization-plan-copy`
@@ -618,3 +643,173 @@ in-progress 409, lock-timeout-after-success, survives `Cache::flush()`, column o
 (copy, OK closes, Sent from status, 429, expired window, 409, failed status), `constants/creditsPopup.test.js` (7),
 `userCreditSlice.test.js` (+`hasPurchased`, `enterpriseEnquirySent`, `markPurchased`). Not covered: `Home.js` gating, a
 truly concurrent double submit, the migration on MySQL.
+
+## Credits expiry (WS-670, merged 2026-12-10)
+
+Branches: TCV-Backend `feat/WS-670-credits-expiry` → **PR #412** (merge `bcca1b3f`), TCV-Frontend
+`feat/WS-670-credits-expiry-copy` → **PR #527** (merge `7baeae8`), both on `develop`. **Deploy them together.**
+The backend's own runbook is `TCV-Backend/docs/releases/WS-670-credits-expiry.md` (pre-release checks, report
+reading rules, rollback) — read it before touching the release. Decision ids (`D1`…`D25`) in code comments refer
+to the WS-670 plan in the workspace's `.claude/plans/credits-expiry-v3-dev-plan.md`.
+
+### What changes for users
+- **Purchases expire** one calendar year after purchase, valid through the whole expiry day **in UTC**
+  (`Credits::purchaseExpiryDate()` = `now('UTC')->addYearNoOverflow()`, set in `addCreditsToUser()` for
+  `SOURCE_PURCHASE`). Purchases made before the release keep `has_expiry = 0` and never expire. Manual grants
+  expire only if the admin sets a date, as before. **Nothing removes or limits existing Unlimited.**
+- **An unstarted invitation expires with the credit that paid for it** (D12): it cannot be started, resent or
+  revoked, and nothing is refunded. A **started** test carries on (D14). Taker copy: *"This invitation has
+  expired. Please contact the sender."* — see [INVITATION_CONTEXT](INVITATION_CONTEXT.md#invitations-expire-with-their-credits-ws-670-merged-2026-12-10).
+- **Manage Credits (Super Admin):** required **Amount Paid** (`$0` allowed, ≤ 2 dp, ≤ 99,999,999.99) and an
+  optional **Note** (≤ 500 chars) on each grant. An **expired grant can no longer be deleted** (D13).
+- **"Your test credits are expiring soon" popup** for clients, once at 30 days and once at 7 days before a grant
+  expires. Reminder **emails are not in this release**.
+- Copy: "Note: Credits are valid for **12 months** from the date of purchase." on Test Credits, checkout and the
+  Get Test Credits popup. Test Credits page shows **Date** and **Expires on** as `MM-DD-YY`
+  (`PaymentController::getCreditHistory()` date format `d-m-y` → `m-d-y`).
+
+### ☠️ The balance-source flag — the one thing that can break balances
+| `CREDITS_BALANCE_SOURCE` | Balance | Notes |
+|---|---|---|
+| `legacy` (**default**) | active grants − everything ever consumed | the pre-WS-670 formula; an expiring grant takes its full amount with it even if already used |
+| `allocations` | sum of what is left on each active grant (`credit_allocations`) | per-grant; an expired grant loses only its unused credit |
+
+- `Credits::spend()` writes allocations **in both modes**, but `allocations` is only correct after
+  `php artisan credits:backfill-allocations --apply` has replayed pre-release spending onto grants.
+  ☠️ **Setting the flag without the backfill makes every grant look unspent and balances jump up.**
+- Release order: deploy (migrations run from `entrypoint.sh`) → backfill dry run (`--report=…csv`), review →
+  `--apply` → set the flag **straight after** → restart / `config:clear && config:cache`. Keep the
+  deploy→switch gap to minutes, off-peak: spends in between land on the wrong grants (the backfill corrects them),
+  and invitations sent before the switch **never** get a `credit_id`, so never expire with credits.
+- **Rollback is the flag** (`legacy`), never the migrations (rolling back drops Amount Paid / Note and the
+  allocation history). The backfill writes nothing to `credits`, so `legacy` reads exactly as before.
+- The backfill **refuses `--apply` once the flag is `allocations`** (dry runs still work): after the switch the
+  allocations *are* the balance, and e.g. a revoked Unlimited grant is deleted with its allocations, so a replay
+  would charge those tests to finite grants. One run at a time (cache lock); each user's credit rows are locked
+  while that user is rebuilt.
+- Expected backfill result: balances stay the same or go **up** (`flag = UP`: clients whose expiring grant was
+  spent then expired while they held other credit — the bug WS-670 fixes, D25). Any `DOWN: REVIEW` row blocks
+  `--apply`. `adjustment_unexplained` / `unallocated` should be 0.
+- ☠️ **Do not run `credits:settle-negative-balances` between backfill and switch** (it would write an Adjustment
+  the backfill never saw). After the switch it refuses by design (`usesAllocations()` → no-op).
+- `phpunit.xml` pins `CREDITS_BALANCE_SOURCE=legacy` (`force="true"`); tests that need allocations switch it on
+  themselves. Check the mode with `Credits::usesAllocations()` — never compare the config string yourself.
+
+### Spending: `Credits::spend($user, $n, $eventType, $refIds)`
+Every spend path calls it — `TestInvitationController::sendInvitations()` and both `TestAssignmentService`
+start paths (clinic / org / LMS). Must run **inside the caller's transaction**: it `lockForUpdate()`s the user's
+credit rows, then:
+- a live Unlimited grant pays for everything (no finite credit touched);
+- otherwise finite grants in **`scopeSpendOrder()`**: expiring grants first, soonest expiry first, then
+  non-expiring, ties by `created_at`, `id` (D1/D22 — plain FIFO for purchases);
+- short → `InsufficientCreditsException` in `allocations` mode, caught by the controllers as **402
+  `INSUFFICIENT_CREDITS`** (`HttpStatus::PAYMENT_REQUIRED` is new). This is the race guard for two concurrent sends
+  that both passed the balance check. In `legacy` mode it allocates what fits and lets the backfill rebuild.
+- `ref_id` on `credit_allocations` = the single invitation id (`test_invitation`) or patient-test id
+  (`test_completion`) the credit paid for.
+- After a send, **only in `allocations` mode**, `CreditAllocation::stampInvitations()` copies the paying grant onto
+  `test_invitations.credit_id` (one allocation per invitation). That link is what makes the invitation expire.
+
+### Refunds: `Credits::refundFor($user, $eventType, $refIds, $creditedBy = false, $traceOrigin = true)`
+- `allocations` mode: finds the paying allocation (`findPayingAllocation()`). **Unlimited paid → returns null,
+  nothing refunded.** Otherwise the refund row gets `parent_credit_id` = paying grant and **copies its
+  `has_expiry` / `expiry_date`** (D11) — so a refund of an expired grant is born expired and adds nothing.
+- **Exception (decision "option A", 2026-12-09):** an invitation sent **before** the switch (`credit_id` NULL —
+  `sentBeforeSwitch()`) refunds a usable, non-expiring credit with no parent, as before WS-670. Known gap: not
+  applied to an in-office test started before the switch and revoked after its grant expired (very rare).
+- `legacy` mode: writes a non-expiring 1-credit refund as before, `original_source` from `traceConsumedOrigin()`
+  (so a refund of a purchased test cannot become admin-deletable). Unlimited-paid still refunds 1 in legacy.
+- `refundOutcome($refund)` → `{credits_refunded, refund_reason}`; `refundOutcomeText()` gives the audit / response
+  sentence. `REFUND_REASON_UNLIMITED = 'unlimited'`, `REFUND_REASON_EXPIRED = 'expired'`.
+- Automated refunds (`SendTestInvitationEmailsJob::markFailed()`, `invitations:send-pending`'s
+  `expireStaleInvitations()`) pass `creditedBy: null, traceOrigin: false`. Both now **skip** an invitation whose
+  credits expired first: `markCreditExpired()` instead of a refund.
+- Known gap (follow-up): revoking an Unlimited grant deletes it and its allocations; cancelling an invitation it
+  paid for afterwards looks pre-switch and refunds a usable credit. No worse than pre-WS-670.
+
+### Expiry rules and checks
+- "Active" is unchanged (`scopeActive()` / `countsTowardBalance()`): `has_expiry = 0` or `expiry_date >= today`
+  as a DATE — valid all of the expiry day in **UTC** (≈ 7 pm US Eastern). The SPA mirrors this in
+  `src/utils/creditExpiry.js` (`dayOf`, `utcToday`, `isPastDay`) by comparing `YYYY-MM-DD` **strings** — ☠️ never
+  `new Date('2026-12-08')`, which parses as UTC midnight = the previous evening in the US and greyed a grant out
+  on its last valid day.
+- `DELETE api/credits/{id}` on an expired grant → **422 `CREDITS_EXPIRED`** ("These credits have expired and can no
+  longer be removed."). Deleting would cascade its allocations and a later backfill would re-charge those spends
+  to live grants. A `has_expiry = 1, expiry_date = NULL` defect row stays deletable.
+- `SuperAdminDashboardController` "recent users" `credits` now shows the **available** balance
+  (`getAvailableCredits()`), not granted total.
+
+### "Credits expiring soon" popup (PR 5)
+- **API:** `GET api/user/credits` adds `expiring_soon` — `Credits::expiringSoonFor($user)`; **`[]` for Super
+  Admins and for impersonation tokens** (`User::isImpersonated()`, new: token ability `impersonated-by:*`).
+  Item shape: `{credit_id, kind: purchase|manual|unlimited, credits_unused (null for Unlimited), added_at,
+  expiry_date, days_left, window: 30|7}`.
+- Qualifies: own Manual/Purchase grant, no `parent_credit_id`, expiry within 30 days and not passed, still
+  something to lose. **Refunds count toward their root grant's `credits_unused`** (buy 10, send 10, cancel 4 →
+  the purchase shows 4 unused), following refund-of-refund chains (`refundsUnusedByGrant()`, 50-hop guard).
+- Windows (`EXPIRY_POPUP_WINDOWS = [30, 7]`): ≤ 7 days → the 7-day window; ≤ 30 → the 30-day one; each shows once
+  per grant. A grant first seen inside 7 days shows once.
+- **Dismiss:** `POST api/user/credits/expiry-popup/seen` `{credit_ids: int[1..100]}` →
+  `UserController::markCreditsExpiryPopupSeen()` → `Credits::markExpiryPopupSeen()` stamps the current window
+  (a 7-day stamp also sets the 30-day column). **403 while impersonated.** Others' / out-of-window ids ignored.
+- **SPA:** `src/pages/UserPannel/CreditsExpiryPopup/` mounted from `Header.js`, **only on `/user-panel` (Home) and
+  `/user-panel/credit`** (`EXPIRY_POPUP_PATHS`) so Buy Credits never pulls a user out of a test or checkout.
+  Fed by the existing `useCreditsSync` poll (`userCreditSlice.expiringSoon`). Static backdrop, no Esc — only
+  **Close** / **Buy Credits** dismiss (both call `markExpiryPopupSeen`; the `.pending` reducer drops the ids at once
+  so an in-flight poll can't reopen it). A failed dismiss just shows it again next load. Rows: "N credits expire
+  on MM-DD-YY", a "N days left" / "Last day" tag, "Purchased/Added MM-DD-YY".
+
+### Manage Credits page (`AddCredits.js`, Super Admin)
+- `GET api/credits` and `POST api/credits` are now **Super Admin only** (`CreditsController::index()` → 403
+  `api.forbidden`; `CreditsAddRequest::authorize()` → `isSuperAdmin()`). Both were open to any signed-in user —
+  `POST` let a customer grant themselves credits, Unlimited included. See [SECURITY S-24](../SECURITY.md#s-24--post-apicredits-let-any-signed-in-user-grant-themselves-credits).
+- `POST api/credits` now answers through `ApiResponse` (`api.credits_added`, 201) and audits **Amount Paid** and
+  **Note**. Validation: `amount_paid` `required|numeric|min:0|max:99999999.99|decimal:0,2`, `note`
+  `nullable|string|max:500`; the SPA's Yup schema mirrors it (string-typed so `1.234` is not rounded away).
+- List: new **Amount Paid** column (purchase rows fall back to Stripe's `transactions.amount`, then `total_price`;
+  pre-release manual grants show "-") and **Note** column (an ⓘ button opening the note). Note field has a live
+  `n / 500` counter. Delete is disabled on expired grants ("Expired — these credits can no longer be removed").
+
+### Refund copy in the SPA (`src/utils/creditRefund.js`)
+- Confirm popups (Invited tab revoke/cancel, patient test list revoke) no longer promise a credit:
+  `REFUND_CONFIRM_NOTE` = "Any credit it used will be returned to your balance, unless it was covered by Unlimited
+  credits or has expired." — deliberately neutral, because the client cannot know which grant paid or the mode.
+- Result popups use `refundOutcomeMessage(done, creditsRefunded, refundReason)` from the server's answer; a reply
+  without `credits_refunded` (older server) keeps "… and 1 credit refunded."
+- `revokeCredit` thunk now resolves `{status, creditsRefunded, refundReason}` (was the bare status) —
+  `patientTestSlice` reducers read `action.payload?.status`.
+
+### Schema (four migrations, all additive)
+| Migration | Change |
+|---|---|
+| `2026_12_04_000001_create_credit_allocations_table` | `credit_allocations` (`credit_consume_id` FK cascade, `credit_id` FK cascade, `credits`, `ref_id`); `credits.parent_credit_id` (FK null on delete) |
+| `2026_12_08_000001_add_credit_expiry_to_test_invitations_table` | `test_invitations.credit_id` (FK → `credits`, null on delete), `expired_at` — ⚠️ FK add can lock a big table on MySQL |
+| `2026_12_08_000002_add_amount_paid_and_note_to_credits_table` | `credits.amount_paid` `decimal(10,2)`, `note` `text` |
+| `2026_12_08_000003_add_expiry_popup_seen_to_credits_table` | `credits.popup_30d_shown_at`, `popup_7d_shown_at` |
+
+`MigrateTcvUsersAndOrganizations` now also truncates `credit_allocations`.
+
+### Traps
+1. ☠️ **Never flip `CREDITS_BALANCE_SOURCE` to `allocations` on a database the backfill has not been applied to.**
+2. ☠️ **New spend path? Call `Credits::spend()` inside a transaction**, never `CreditConsume::consume()` — a raw
+   consume writes no allocation and, in `allocations` mode, the credit is simply never subtracted.
+3. ☠️ **New refund path? Call `Credits::refundFor()`** and surface `refundOutcome()`; `addCreditsToUser(SOURCE_REVOKED)`
+   writes a non-expiring credit with no parent, i.e. hands back credit that may have expired, or that Unlimited paid.
+4. **Balance anywhere = `Credits::balanceQuery()` / `getAvailableCredits()`.** An inline `SUM(credits) − SUM(credits_used)`
+   is the legacy formula and will disagree with the header in `allocations` mode.
+5. `invitations:expire-unstarted` is **bookkeeping only** — every check reads `TestInvitation::isCreditExpired()`
+   live, so expiry is enforced even with the scheduler off (`expired_at` just stays empty).
+6. `amount_paid` / `note` are hidden on the model; a new Super Admin endpoint must `makeVisible(Credits::SUPER_ADMIN_FIELDS)`
+   explicitly — and a client-facing one must not.
+7. Legacy Stripe route `POST api/stripe/confirm-payment` is **unchanged (still grants 0 credits)** — an interim commit
+   made it grant `credits_purchased` and was reverted: the route trusts the request and does not check payment.
+   Follow-up ticket: check and remove/restrict it and `POST api/stripe/create-payment-intent` (the app uses `api/payment/*`).
+
+### Tests added (backend)
+`Credits/CreditAllocationsTest`, `CreditExpiryTest`, `CreditExpiryPopupTest`, `BackfillCreditAllocationsTest`,
+`CreditsReviewFixesTest`, `ManageCreditsAmountPaidTest`, plus edits to `CreditHistoryTest`, `CreditRevocationTest`,
+`CreditRevokeOriginTest`, `AuditedCreditsControllerTest`. Frontend: `CreditsExpiryPopup.test.js`,
+`Header.expiryPopup.test.js`, `creditExpiry.test.js`, `creditRefund.test.js`, `addCreditsColumns.test.js`,
+`validationSchemaAddCredits.test.js`, and updates to `InvitedPatientsTab`, `PatientTestList`, `userCreditSlice`,
+`invitationErrors`, `testActionAvailability`, `GetCreditsPopup` tests. Not covered: the migrations on MySQL, the
+backfill against a production-shaped dump (the runbook's dry-run step is the check).

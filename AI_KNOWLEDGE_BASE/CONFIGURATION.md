@@ -87,6 +87,7 @@ here simply never runs — with no error.
 | `config/filesystems.php` | `local` / `public` / `s3`; default is `local` |
 | `config/logging.php` | default `stack` → `single` ([LOGGING.md](LOGGING.md)) |
 | `config/app.php` | `frontend_url` and the derived **`frontend_app_url`** |
+| `config/credits.php` | **WS-670.** `balance_source` ← `CREDITS_BALANCE_SOURCE` (`legacy` default / `allocations`). Read it through `Credits::usesAllocations()`. `phpunit.xml` forces `legacy`. ☠️ Never `allocations` before the backfill ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)) |
 | `config/mail.php` | `messages_per_connection` — **20** (`ws-404`); how many messages one SMTP connection may carry before it is recycled. ⚠️ `'default' => env('MAIL_MAILER', 'log')` — the fallback **discards mail**. Plus the invitation keys: `invitation_send_budget` 240 · `invitation_queue_batch_budget` 60 · `connection_retry_delay` 2 · `invitation_max_deferrals` **36** · `invitation_sweep_{interval,age_minutes,budget}` 600/15/60 · `invitation_dispatch` `after_response` ([ENVIRONMENT.md](ENVIRONMENT.md)) |
 | `config/queue.php` | `database.retry_after` — **360** (was 90, `ws-404`). ☠️ Must stay **longer** than `backend-queue`'s `--timeout=300`: below the real runtime the queue re-reserves a still-running job, two workers send the same invitation batch, and patients get duplicates. Raise both together |
 

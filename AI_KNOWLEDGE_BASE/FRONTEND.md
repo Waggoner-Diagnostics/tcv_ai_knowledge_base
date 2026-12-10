@@ -713,7 +713,7 @@ A header click only calls `onSort(columnId, 'asc' | 'desc')` and the page refetc
 | Users / Super Admins | `pages/users/Users.js` · `pages/Admin/Admin.js` | `GET api/users/type/{usertype}` · `sortBy`/`sortOrder` | `full_name` `account_status` `country_id` `credits` `created_at` (+ `id` `name` `first_name` `last_name` `email` `updated_at`) | Country by **`countries.name`**, not id; unmatched id ("—") last ascending (`ws-502`). Credits: Unlimited above any number. Its clamp is `GREATEST` on MySQL and multi-argument `MAX` on SQLite (picked by `DB::getDriverName()`, as Organizations does). Before `ws-502`, a test sorting Users by credits was a 500 on SQLite |
 | Organizations | `pages/Organisation/Organisation.js` | `GET api/organizations` · `sortBy`/`sortOrder` | `organization_name` `account_status` `test_url` `compliance` `credits` | Compliance by name; none ("-") last ascending (`ws-502`) |
 | Discount Codes | `pages/DiscountCodes/DiscountCodes.jsx` | `GET api/discount-codes` · `sort_by`/`sort_order` | `code` `type` `expires_at` (+ `created_at` `minimum_order_amount` `is_active`) | Discount (`type`) = fixed before percentage ascending (explicit `CASE`, not the enum), then value; Valid Until "Never" last ascending (`ws-502`) |
-| Add Credits | `pages/AddCredits.js` | `GET api/credits` · `sort_by`/`sort_order` | `credits` `created_at` `expiry_date` | Unlimited above any amount; "No expiry" last ascending (`ws-502`) |
+| Add Credits | `pages/AddCredits.js` | `GET api/credits` · `sort_by`/`sort_order` | `credits` `created_at` `expiry_date` | Unlimited above any amount; "No expiry" last ascending (`ws-502`). WS-670 adds **Amount Paid** / **Note** columns (not sortable) |
 | Discount Code Redemptions | `pages/Reports/DiscountCode.js` | `GET api/reports/discount-codes` · `sort_by`/`sort_order` | `code` `username` `email` `company` `total_credits` `discount_amount` `original_amount` `paid_amount` `used_on` | User = first then last name; a blank company (NULL or `''`, both shown "—") last ascending (`ws-502`) |
 | User Tests → patient detail | `pages/Reports/UserTestDetail.js` | `GET api/reports/user-tests?patient_id=` · `sort_by`/`sort_order` | `unique_test_id` `test_name` `created_at` `status` (mapped by the page's `sortFieldMap`) | sorted in PHP, not SQL — [REPORTING_CONTEXT](CONTEXT/REPORTING_CONTEXT.md) trap 7 |
 | Audit Trail | `pages/AuditTrail/AuditTrail.js` | `GET api/audit-logs` · `sortBy`/`sortOrder` | `audit_id` `category` `created_at` `status` | the only one that **rejects** an unknown key (`AuditLogIndexRequest`); had an `id` tiebreak before `ws-502` |
@@ -1175,7 +1175,7 @@ Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationMod
 
 ## Get Test Credits popup (WS-698, 2026-12-02, PR #519 — unmerged)
 
-Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged). The parts you will trip over in the SPA:
+Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged-backend-pr-397-frontend-prs-519520). The parts you will trip over in the SPA:
 
 - **Gate is in `Home.js`**, not in the popup; the popup is controlled (`show`, `onClose`). New slice fields:
   `userCredits.hasPurchased` (`null` until read — fails closed) and `enterpriseEnquirySent`.
@@ -1189,3 +1189,17 @@ Full behaviour, API fields and traps: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.
   already passes `skipErrorPopup`, so the 429/409 handling is in `GetCreditsPopup.contactEnterprise`.
 - Tests: `GetCreditsPopup.test.js`, `constants/creditsPopup.test.js`, `userCreditSlice.test.js`. `Home.js` gating has no test.
   ⚠️ `src/App.test.js` fails on a clean checkout (cannot resolve `react-router-dom`) — unrelated.
+
+## Credits expiry UI (WS-670, merged 2026-12-10, frontend PR #527)
+
+Backend contract and rules: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10). SPA pieces:
+
+| Piece | File | What |
+|---|---|---|
+| Expiring-soon popup | `pages/UserPannel/CreditsExpiryPopup/` (mounted in `Header.js`) | Only on `/user-panel` and `/user-panel/credit` (`EXPIRY_POPUP_PATHS` / `showsExpiryPopup()`); hidden when `isSuperAdminLogin`; Close / Buy Credits only (static backdrop, no Esc) |
+| Slice | `redux/slices/userCredits/userCreditSlice.js` | `expiringSoon` from `GET api/user/credits`; `markExpiryPopupSeen` thunk → `POST api/user/credits/expiry-popup/seen` (`skipErrorPopup`, `skipAuthRedirect`); `.pending` drops the ids |
+| Day maths | `utils/creditExpiry.js` | `dayOf` / `utcToday` / `isPastDay` — compare `YYYY-MM-DD` strings in UTC; ☠️ never `new Date('YYYY-MM-DD')` (UTC midnight = previous evening in the US) |
+| Refund copy | `utils/creditRefund.js` | neutral `REFUND_CONFIRM_NOTE`; `refundOutcomeMessage()` from `credits_refunded` / `refund_reason`. `revokeCredit` thunk now resolves an object, not the status string |
+| Expired invitations | `PatientPage/InvitedPatientsTab.js`, `utils/testActionAvailability.js`, `utils/invitationErrors.js`, `utils/invitationLinkProblem.js` | "Expired" badge, disabled Resend/Revoke with tooltip, "Credits Expired" popup, taker dead end on `INVITATION_CREDITS_EXPIRED` |
+| Manage Credits | `pages/AddCredits.js`, `utils/columns/addCreditsColumns.js`, `utils/validationSchema/validationSchemaAddCredits.js` | Amount Paid (required) + Note (≤ 500, live counter); `formatAmountPaid()`; Delete disabled on expired grants |
+| Copy | `CreditPage.js`, `CheckOutPage/Checkout.js`, `GetCreditsPopup.js` | "Credits are valid for 12 months from the date of purchase."; Expires on shown `MM-DD-YY` |

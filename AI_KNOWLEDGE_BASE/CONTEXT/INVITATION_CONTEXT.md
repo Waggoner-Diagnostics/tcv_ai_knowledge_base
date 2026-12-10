@@ -63,7 +63,8 @@ POST api/test-invitations/send   ← auth:sanctum + throttle:bulk-invitations (5
   ├─ Credits::getAvailableCredits(owner->id)    → 402 when short  (guarded for 'Unlimited')
   ├─ DB::transaction:                                              ← ws-404
   │    ├─ bulk insert rows: token, code, expires_at = now+7d, email_status='pending'
-  │    ├─ CreditConsume::consume(user, n, 'test_invitation', [ids])
+  │    ├─ Credits::spend(user, n, 'test_invitation', [ids])   ← WS-670 (was CreditConsume::consume); 402 INSUFFICIENT_CREDITS on a lost race
+  │    ├─ CreditAllocation::stampInvitations(...)  → test_invitations.credit_id   (allocations mode only, WS-670)
   │    └─ PatientTest::increment('resend_count')  when unique_test_id given
   ├─ for each chunk of 25: dispatchEmailBatch()   ← each wrapped in try/catch(\Throwable): log + continue
   │      after_response (default): ->afterResponse(), shared $deadline (invitation_send_budget 240s)
@@ -809,6 +810,10 @@ checks neither against the caller's session** — [S-03](../SECURITY.md#s-03--se
 - expires any live `TestSession` for it,
 - refunds **1 credit** as a `SOURCE_REVOKED` grant to `auth()->user()`, with `original_source` traced via
   `Credits::traceConsumedOrigin()`.
+- ⭐ **WS-670 (merged 2026-12-10):** the refund is now `Credits::refundFor()` — 0 credits when Unlimited paid or
+  the paying grant has expired (`allocations` mode). The 200 body is `{success, message, data: {credits_refunded,
+  refund_reason}}` and `message` says what happened. An unstarted invitation whose credits expired is refused
+  **409 `INVITATION_CREDITS_EXPIRED`** before any of this. See [below](#invitations-expire-with-their-credits-ws-670-merged-2026-12-10).
 
 📌 **Corrected 2026-09-17.** This used to say the refund lands on the *caller* rather than the owner, so a
 super admin cancelling for a customer would be credited. The select is scoped to `user_id =
@@ -1360,3 +1365,39 @@ templates (`test_link`, `org_test_link`). Differences kept by decision of the pr
 `email_template` row exists. If an environment has not run migration `2026_10_12_000002_seed_editable_system_email_templates`
 the dropdown silently shows fewer entries (a local DB showed 5 of 8). Check `email_template` and run migrations before
 debugging the SPA. Likewise the content-restoring migrations above only fix rows that still hold the seeded text.
+
+## Invitations expire with their credits (WS-670, merged 2026-12-10)
+
+Backend PR #412 / frontend PR #527. Credit side (balance flag, `spend()`, `refundFor()`):
+[CREDITS_CONTEXT](CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10).
+
+**Rule (D12):** an invitation that has not been started is dead once the grant that paid for it expires — it cannot
+be started, resent or revoked, and **nothing is refunded**. A started test carries on (D14). A started Send Test
+whose **link and** paying credits have both expired cannot be resent (D15).
+
+- **Link:** `test_invitations.credit_id` (FK → `credits`), stamped at send by `CreditAllocation::stampInvitations()`
+  **only once `CREDITS_BALANCE_SOURCE=allocations`**. ☠️ Invitations sent before the switch keep `credit_id` NULL
+  and **never** expire with credits (the backfill does not link them).
+- **Check is live:** `TestInvitation::isCreditExpired()` (uses the eager-loaded `creditGrant` when present, else an
+  `active()` query; true at once if `expired_at` is set) and `isUnstartedCreditExpired()` (+ no `PatientTest`).
+  `scopeCreditExpired()` is the SQL twin. `markCreditExpired()` stamps `expired_at` once.
+- **`expired_at`** is bookkeeping: stamped by the daily `invitations:expire-unstarted` (00:15 UTC, only where the
+  `backend-scheduler` runs; `--dry-run` available), and by the send paths when they meet one. It also takes the row out
+  of `scopeAwaitingDelivery()`. Without the scheduler, expiry is still enforced.
+
+| Where | Behaviour on an unstarted, credit-expired invitation |
+|---|---|
+| `verify-code` / `checkTokenStatus` (`TestInvitationController`) | **410 `INVITATION_CREDITS_EXPIRED`**, "This invitation has expired. Please contact the sender." — checked **before** the link's own expiry |
+| `TestController::assignTest` | same 410 when no `PatientTest` exists yet |
+| Invited-tab resend / cancel (`TestInvitationController`) | **409 `INVITATION_CREDITS_EXPIRED`**, "Credits for this invitation have expired." |
+| Patient-page resend (`PatientController`) | 409 when the link **and** the credits expired (D15); a still-valid link is resent unchanged |
+| `SendTestInvitationEmailsJob` / `invitations:send-pending` | not delivered, **not refunded**: `markCreditExpired()` + release the claim |
+| Invited list (`pendingInvitationItems()`) | new field `credit_expired`; `status` = **`'expired'`** (ranked below `failed` and `revoked`, above `sending`) |
+| `PatientTestTransformer` | `resend_blocked_reason = 'credits_expired'` |
+
+**SPA:** `InvitedPatientsTab.js` shows an **"Expired"** badge (not "Link Expired" — a new link will not help) only
+when `credit_expired === true && status === 'expired'`, and replaces Resend / Revoke with `DisabledActionButton`s
+whose tooltip is `CREDITS_EXPIRED_MESSAGE` ("Credits for this invitation have expired"). A refusal shows a
+**"Credits Expired"** popup and reloads the list (`isCreditsExpiredError`; `INVITATION_CREDITS_EXPIRED` is in
+`isResendRefusedError`). Taker side: `invitationErrors.js` → "Invitation expired" dead end; `invitationLinkProblem.js`
+title "Invitation Expired". `resendBlockedMessage()` maps `credits_expired`.

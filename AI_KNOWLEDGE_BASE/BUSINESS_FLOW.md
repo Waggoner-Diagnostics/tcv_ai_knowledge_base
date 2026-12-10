@@ -31,9 +31,9 @@ Then one of two paths sets the password:
 Two sources, one ledger ([CONTEXT/CREDITS_CONTEXT.md](CONTEXT/CREDITS_CONTEXT.md)):
 
 ```
-admin grant   → POST api/credits           → Credits row, source = 0 (MANUAL)
+admin grant   → POST api/credits           → Credits row, source = 0 (MANUAL)   (Super Admin only + amount_paid/note, WS-670)
 purchase      → POST api/payment/initialize → Stripe PaymentIntent
-                POST api/payment/confirm    → Transaction + Credits row, source = 1 (PURCHASE)
+                POST api/payment/confirm    → Transaction + Credits row, source = 1 (PURCHASE), expires in 1 year UTC (WS-670)
 $0 order      → POST api/payment/complete-free-order → same rows, amount 0, a paid $0 Stripe invoice, no PaymentIntent   (ws-451)
 ```
 
@@ -124,12 +124,15 @@ POST api/patient-tests/{identifier}/revoke-credit
    ├─ WS-692: refused (422 TEST_IN_PROGRESS) if the taker started and can still continue
    ├─ 2026-11-27: completed → 409 TEST_COMPLETED; already revoked → 409 TEST_CANCELLED (the page reloads)
    │          → in practice only migrated no-plates tests pass
-   ├─ grants 1 credit back (source = 2, REVOKED) to the test OWNER
+   ├─ grants 1 credit back (source = 2, REVOKED) to the test OWNER — WS-670: via Credits::refundFor(),
+   │    0 when Unlimited paid or the paying grant expired (allocations mode); response has credits_refunded/refund_reason
    ├─ every test in the group → 'abandoned'
    └─ the invitation's expires_at = now()   (the patient's link stops working)
 ```
 
-Always **one** credit, even for a two-row monocular pair.
+Always **one** credit (at most — see WS-670 above), even for a two-row monocular pair. Credit expiry, the
+balance-source flag and invitations that expire with their credits:
+[CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10).
 
 Once a test is started, Revoke is refused (all flows), and an In-Office test left unfinished shows **Resume Test** on
 the Test Taker page instead — [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#in-progress-tests-no-revoke--resend-resume-for-in-office--ws-692-2026-11-25).
