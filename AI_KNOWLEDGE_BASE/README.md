@@ -157,6 +157,24 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-10 update changed — WS-670 credits expiry (prose only)
+
+Backend PR #412 (merge `bcca1b3f`) and frontend PR #527 (merge `7baeae8`), both merged to `develop`. Prose updated
+by hand from those two merge diffs; ⚠️ **`INDEXES/` were not regenerated** (TCV-Website had uncommitted work on a
+feature branch, and the extractor indexes whatever is checked out), so the generated indexes do not yet list
+`CreditAllocation`, the two new commands, `POST api/user/credits/expiry-popup/seen` or the four migrations. Backend
+suite not re-run.
+- ⭐ [CREDITS_CONTEXT — Credits expiry](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10): purchases
+  expire after 1 year (UTC), the **`CREDITS_BALANCE_SOURCE`** `legacy`/`allocations` flag and its backfill-first
+  release order, `Credits::spend()` / `refundFor()` / `balanceQuery()`, the expiring-soon popup, Amount Paid / Note.
+- [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#invitations-expire-with-their-credits-ws-670-merged-2026-12-10):
+  unstarted invitations expire with their credits (410/409 `INVITATION_CREDITS_EXPIRED`, no refund).
+- [SECURITY](SECURITY.md): **S-19 closed** (`GET api/credits` Super Admin only); new **S-24** (`POST api/credits` let
+  any user grant themselves Unlimited) — fixed.
+- Also: [JOBS](JOBS.md), [CHANGE_IMPACT_GUIDE](CHANGE_IMPACT_GUIDE.md), [CONFIGURATION](CONFIGURATION.md),
+  [ENVIRONMENT](ENVIRONMENT.md), [DATABASE](DATABASE.md), [BUSINESS_FLOW](BUSINESS_FLOW.md), [FRONTEND](FRONTEND.md#credits-expiry-ui-ws-670-merged-2026-12-10),
+  [TESTING](TESTING.md), [WEBSITE](WEBSITE.md). WS-698 labels flipped to merged (backend #397, frontend #519/#520) in CREDITS_CONTEXT and DATABASE.
+
 ### What the 2026-11-03 update changed
 
 Regenerated all `INDEXES/` against the checked-out working trees — **not** `develop`: `TCV-Backend` and `TCV-Frontend` are on `fix/test-emails-part-1` (`563de816`, `9ab27a7`) with uncommitted changes, `TCV-Website` `cb4a1b6`. So the indexes include the user-endpoint authorization and `routeConfig.js` changes below, which are not on `develop`. Class/method counts moved 255→254 and 1347→1344 (branch difference, not investigated).
@@ -728,8 +746,9 @@ before writing code.
    on who may ask for which. See [SECURITY.md](SECURITY.md#s-01--public-registration-accepts-usertype--1).
 5. **There are two credit models on one table.** `App\Models\Credits` (the live one) and
    `App\Models\Credit` (near-dead) both map to `credits`. Balance is **derived**, never stored:
-   `SUM(credits) − SUM(credit_consume.credits_used)`, and `getAvailableCredits()` returns the **string**
-   `'Unlimited'` for unlimited holders. See [CONTEXT/CREDITS_CONTEXT.md](CONTEXT/CREDITS_CONTEXT.md).
+   `SUM(credits) − SUM(credit_consume.credits_used)` in the default `legacy` mode (WS-670 adds an `allocations`
+   mode behind `CREDITS_BALANCE_SOURCE`, reading what is left per grant — both via `Credits::balanceQuery()`), and
+   `getAvailableCredits()` returns the **string** `'Unlimited'` for unlimited holders. See [CONTEXT/CREDITS_CONTEXT.md](CONTEXT/CREDITS_CONTEXT.md).
 6. **`lms.status:` only gates LMS sessions.** `LmsSessionStatusMiddleware` returns `$next()` untouched
    when no `LmsSession` is attached — so on invitation, resume and Sanctum flows the status argument is
    a **no-op**. See [MIDDLEWARE.md](MIDDLEWARE.md).

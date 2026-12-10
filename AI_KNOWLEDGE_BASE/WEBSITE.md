@@ -711,7 +711,7 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
   packages", payment note "For Organization plans, …". ☠️ The card renders **`{plan.name} plan`**, so the name is `Organization`,
   giving "Organization plan · 12 Months" (`'Organization Plan'` would show "Organization Plan plan"). **The plan `id` stays `'unlimited'`**
   on purpose — `getCtaHref`, `handlePurchaseClick` and `getCtaLabel` special-case it; never rename it for a copy change.
-- `HowItWorks.jsx` step 1 no longer says "or enterprise unlimited" (still says "Credits never expire" — check against the credits-expiry work);
+- `HowItWorks.jsx` step 1 no longer says "or enterprise unlimited" (still says "Credits never expire" — ☠️ **now wrong for new purchases**: WS-670, merged 2026-12-10, makes purchases expire after 12 months ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)); website copy work is on a separate branch);
   `WhoNeedsTesting.jsx` "Organization plan for large orgs".
 - Deliberately **unchanged**: the SEO description in `app/pricing/page.jsx` ("Enterprise unlimited licensing") and "unlimited retesting" in
   `HospitalInfoClient.jsx` (a product claim, not a plan).
@@ -727,7 +727,7 @@ Branch `feat/WS-698-organization-plan-copy`, cut from `origin/website-integratio
 - ☠️ **The Header "Pricing" nav buttons must stay `navigate('/pricing')`** — a bulk replace once pointed them at the dashboard.
 - ⚠️ **Not converted yet (decided to leave until tested):** `Sidebar` (Home), `TestsSidebar` (`/test/*`), `ColorblindnessSidebar` (`/colorblindness/*`),
   `Hero` and `HeroCarousel` (Home), `ColorPerceptionDemo` (`/colorblindness/how-people-see`), `TestingPath`. Signed-in users clicking those still land on `/pricing`.
-- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-pushed--unmerged) — this site never has to clear it.
+- The dashboard's get-credits popup flag is shared browser storage with this site; see [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged-backend-pr-397-frontend-prs-519520) — this site never has to clear it.
 
 ---
 

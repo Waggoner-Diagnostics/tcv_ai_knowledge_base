@@ -686,9 +686,9 @@ the source rules — who first, then what. Covered by
 `…_the_grant_owner_cannot_revoke_their_own_grant_either()`, both of which also assert that no
 counter-entry or adjustment row was written.
 
-⚠️ **`index()` is not fixed.** Listing another user's grants — now including per-grant
-`used_credits` / `revoked_credits` / `remaining_credits` — still only requires being logged in.
-Distinct from [S-04](#s-04--revokecredit-idor-abandons-any-test), which covers `revokeCredit()`.
+✅ **`index()` fixed 2026-12-10 (WS-670, backend PR #412):** `CreditsController::index()` now returns 403
+`api.forbidden` unless the caller is a Super Admin — it also carries the Super-Admin-only `amount_paid` / `note`.
+**S-19 is closed.** Distinct from [S-04](#s-04--revokecredit-idor-abandons-any-test), which covers `revokeCredit()`.
 
 ### S-20 — The QA automation endpoints are an account-takeover surface gated only by `APP_ENV`
 
@@ -911,6 +911,20 @@ Related, same branch: `PatientController::update()` now refuses TestSession (inv
 
 ---
 
+### S-24 — `POST api/credits` let any signed-in user grant themselves credits
+
+**Severity: critical** (on `develop` until 2026-12-10). ✅ **Fixed by WS-670** (backend PR #412, merge `bcca1b3f`).
+
+`Route::resource('credits', …)` sits inside `auth:sanctum` with no role middleware, and
+`CreditsAddRequest::authorize()` returned `true`. So any customer could `POST api/credits` with their own
+`user_id` and `is_unlimited_credit: true` and get Unlimited credits — the SPA's Super-Admin-only `/add-credits`
+page was the only gate. **Fix:** `authorize()` returns `$this->user()?->isSuperAdmin()`; `index()` got the same
+gate (closing [S-19](#s-19--delete-apicreditsid-let-any-authenticated-user-mutate-a-strangers-ledger)). Covered by
+`ManageCreditsAmountPaidTest`. 📌 Worth an audit-log check on production for `credits` rows with
+`credited_by` = a non-Super-Admin before the fix shipped.
+
+---
+
 ## Summary table
 | ID | Finding | Severity | Where |
 |---|---|---|---|
@@ -920,7 +934,7 @@ Related, same branch: `PatientController::update()` now refuses TestSession (inv
 | `S-03` | ✅ **fixed on `develop`** — `sendResumeEmail` now binds to the caller's credential | ~~high~~ | `TestResumeController` |
 | `S-14` | ✅ **fixed on `develop`** — ownership-scoped, and `update()` uses `validated()` | ~~high~~ | `PatientController` |
 | `S-18` | ✅ **fixed on `develop`** — both read the unforgeable `auth_context` | ~~high~~ | `TestController` |
-| `S-19` | `CreditsPolicy::delete()` ignored `$user` — any authenticated user could delete/mutate anyone's credit ledger. ✅ **delete gated on `develop`** 2026-09-07 (`ws-402`); ⚠️ **`index()` still unscoped**, so the finding stays open on the read side | **high** | `CreditsPolicy` · `routes/api.php:179` |
+| `S-19` | ✅ **fixed on `develop`** — `CreditsPolicy::delete()` ignored `$user` — any authenticated user could delete/mutate anyone's credit ledger. Delete gated 2026-09-07 (`ws-402`); `index()` made Super Admin only 2026-12-10 (WS-670, PR #412) | ~~high~~ | `CreditsPolicy` · `routes/api.php:179` |
 | `S-20` | `api/qa/*` — six unauthenticated account-takeover helpers, registered only when `APP_ENV` ∈ (`qa`, `testing`). Deliberate and double-gated, but invisible to the generated route indexes | **high** (contained) | `Qa/QaAutomationController` · `routes/api.php` |
 | `S-04` | `revokeCredit` IDOR (abandons any test) | medium | `CreditsController::revokeCredit()` |
 | `S-05` | Static org launch signature + permanent `APP_KEY` fallback | medium | `OrganizationController::verifySignature()` |
@@ -936,6 +950,7 @@ Related, same branch: `PatientController::update()` now refuses TestSession (inv
 | `S-17` | ✅ **fixed on `develop`** — the five Stripe routes moved inside `auth:sanctum`; public `api/*` fell 20 → 15 | ~~medium~~ | `routes/api.php` · `StripePaymentController` |
 | `S-21` | Patient blind indexes are **unsalted md5 under one global key** (`ws-459`, new on `develop` 2026-09-18). Leaks equality without the key; a dump + the key confirms guessed emails/names for every patient at once. ☠️ The former committed default is **burned**. Net gain overall — the PII itself is now encrypted at rest | **medium** | `config/legacy.php` · `LegacyEncrypter:249` · `Patient::BLIND_INDEXES` |
 | `S-22` | ☠️ **(mitigated on `fix/protected-routes-03nov` 2026-11-04, committed, unmerged)** **`UserController` has no authorization at all.** Any signed-in account lists every user, reads any user, and **promotes itself to super admin** with `PUT api/users/{own id}` `usertype: 1` (reproduced 2026-09-23). The profile screen shares the route, so the fix is a `UserPolicy`, not a blanket gate | **critical** | `routes/api.php:171-174` · `UserController` · `UserRequest::authorize()` |
+| `S-24` | ✅ **fixed on `develop`** (WS-670, PR #412, 2026-12-10) — `POST api/credits` (`CreditsAddRequest::authorize()` returned `true`) let any signed-in user grant credits to any `user_id`, **Unlimited included** | ~~critical~~ | `CreditsAddRequest` · `CreditsController::store()` |
 | `S-23` | `assignTest` read `test_invitation_id` from request input, forgeable on every tier but TestSession: skips the credit check/charge and stamps another invitation (fixed on `feat/WS-699-existing-test-taker-reuse`, not merged) | **medium** | `TestController::assignTest` · PDF signer lookup |
 
 ---

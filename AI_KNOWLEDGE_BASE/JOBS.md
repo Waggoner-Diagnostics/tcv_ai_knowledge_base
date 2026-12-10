@@ -137,7 +137,7 @@ runs either. Registering both paths is safe: they select the same rows via
 `TestInvitation::awaitingDelivery()` and the batch job claims each row atomically, so whichever reaches an
 address first sends it exactly once.
 
-## Console commands — six on `develop`
+## Console commands — eight on `develop`
 
 | Command | Class | Notes |
 |---|---|---|
@@ -147,6 +147,8 @@ address first sends it exactly once.
 | `stripe:backfill-source-app` | `BackfillStripeSourceApp.php` | Dry run unless `--apply` |
 | `credits:settle-negative-balances` | `SettleNegativeCreditBalances.php` | One-time repair, dry run unless `--apply`; see [CONTEXT/CREDITS_CONTEXT.md](CONTEXT/CREDITS_CONTEXT.md) |
 | `mail:preflight` | `MailPreflight.php` | `--from=`, checks sender identity verification. Read-only, sends no mail |
+| `credits:backfill-allocations` | `BackfillCreditAllocations.php` | **WS-670.** One-time, dry run unless `--apply`; `--user=*`, `--report=<csv>`, `--all`. Must be applied **before** `CREDITS_BALANCE_SOURCE=allocations`; refuses `--apply` after. Cache lock (one run at a time) + per-user row locks ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)) |
+| `invitations:expire-unstarted` | `ExpireUnstartedInvitations.php` | **WS-670.** `--dry-run`. **Scheduled** daily 00:15 UTC (needs `backend-scheduler`). Stamps `expired_at` on unstarted, unrevoked, unused invitations whose paying grant expired; no refund. Bookkeeping only — the checks read `isCreditExpired()` live |
 
 ⚠️ **Not every command is read-only any more.** `stripe:backfill-source-app` and
 `credits:settle-negative-balances` dry-run unless given `--apply`, but **`invitations:send-pending` acts
@@ -161,7 +163,8 @@ rows**, and mails the rest. Run it with `--limit=1` first on an environment with
 2. **Reclaim** rows stuck at `sending` longer than `--minutes` back to `pending`.
 3. ⭐ **`expireStaleInvitations($limit)`** (`8833f697`) — rows still `pending`, not revoked, and past
    `expires_at` are set `failed` + `is_revoked` with `"Invitation expired before it could be delivered"`
-   and refunded 1 credit (`SOURCE_REVOKED`, `creditedBy: null`). Without this, a row whose 7-day window
+   and refunded 1 credit (`SOURCE_REVOKED`, `creditedBy: null`; **WS-670:** via `Credits::refundFor()`, and a row
+   whose paying credits expired first is stamped `expired_at` and **not** refunded). Without this, a row whose 7-day window
    closed while undelivered fell out of `awaitingDelivery()` (which requires `expires_at > now()`) and was
    charged for forever. The write re-checks `email_status = 'pending' AND is_revoked = false`, so it
    neither double-refunds a cancelled row nor steals a live batch's claim. Bounded by `--limit` so a
@@ -208,9 +211,11 @@ saying it is "currently not used, as upload image functionality is not required 
 
 ## ☠️ One task is scheduled — and by default nothing runs it
 
-`bootstrap/app.php` on `develop` registers exactly one task (since 2026-09-15):
-`invitations:send-pending`, `everyTenMinutes()`, `withoutOverlapping(20)`. `routes/console.php` registers
-no schedule.
+`bootstrap/app.php` on `develop` registers `invitations:send-pending`, `everyTenMinutes()`,
+`withoutOverlapping(20)` (since 2026-09-15) and — **WS-670, merged 2026-12-10** — `invitations:expire-unstarted`,
+`dailyAt('00:15')` UTC, `withoutOverlapping(60)`. (The heading's "one task" predates WS-670.) `routes/console.php`
+registers no schedule. Credit expiry is enforced at read time either way; the daily task only fills
+`test_invitations.expired_at`.
 
 **Registered is not running.** The task fires only under a `schedule:work` process, and the
 `backend-scheduler` service that provides one is behind the compose `workers` profile, **off by default**.
