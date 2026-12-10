@@ -291,3 +291,13 @@ row being edited.
 ## ☠️ Deployment warning: allowlist flip (2026-10-13, merged: backend PR #315 / frontend PR #445)
 
 Before release, review the discount-code users pivot data: after the allowlist flip, any existing code with a **non-empty users pivot becomes usable ONLY by those users** (they were previously excluded). See [DISCOUNT_CONTEXT](DISCOUNT_CONTEXT.md) trap 1. There is no data migration.
+
+## WLP buyers are added to a code's allowlist (WS-719, hotfix on `release/1.2.0`, unmerged)
+
+`WlpCreditService::linkDiscountCode()` adds every WLP buyer to `discount_code_users` for `config('services.wlp.discount_code')`
+(`WLP_DISCOUNT_CODE`, default `EYELOVEMYCHILD`, legacy code id 6 = new id 5).
+- It does this **only when the code already has allowlisted users.** Since the allowlist flip, attaching the first user to an
+  open code would make it usable **only** by that user, so the service skips with a warning instead.
+- A missing code is skipped too; the credits still land.
+- The WLP emails show the code only when the user was linked **and** `status_label === 'active'`.
+- Full flow in [CREDITS_CONTEXT](../CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged).

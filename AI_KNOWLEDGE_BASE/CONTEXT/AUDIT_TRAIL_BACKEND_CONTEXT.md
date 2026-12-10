@@ -892,3 +892,15 @@ resend is not audited. It is distinct from `test.invitation_resent` (re-sending 
 **Counts on this branch: catalog 69 -> 70 events; `test_activity` 5 -> 6** (`AuditEventCatalogTest` asserts 70 and 6). The
 68 stated at the top of this file is `develop`; 69 included `patient.export_outcome`. The category table in section 3 already
 printed 6 for `test_activity` from earlier history; treat the counts here as current.
+
+## WLP purchase audit rows (WS-719, hotfix on `release/1.2.0`, unmerged)
+
+`WlpCreditService` writes two existing event types, **with a null actor** (system action, no session). No new catalog
+keys, so `AuditEventCatalogTest` counts are unchanged.
+- `accountEventKey(CUSTOMER, 'created')` ("New User is registered"), only when the account was created. Details: Name,
+  Email, Source `WLP`.
+- `creditEventKey(usertype, 'assigned')` ("Credits assigned to user account"), for every purchase. Details: Type `Fixed`,
+  Credits, Source `WLP purchase`, Added Date, Expiry Date (blank on `release/1.2.0`, which has no purchase expiry).
+
+Both are written after the transaction commits. An audit failure never undoes the credits
+([CREDITS_CONTEXT](../CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged)).

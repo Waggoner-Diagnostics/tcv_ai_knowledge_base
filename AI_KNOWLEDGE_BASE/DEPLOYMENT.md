@@ -247,6 +247,13 @@ check the migration list before choosing a rolling deploy.
     patients simply stop being findable by email. Verify the keys first with
     `php artisan legacy:check-encryption --value=<ciphertext> --expect=<plaintext>`, which reports
     whether what you configured actually decrypts legacy rows.
+14. **`WLP_API_KEY` set** (**WS-719**, hotfix on `release/1.2.0`, unmerged), or every WLP credit-purchase call
+    gets a 503 (fails closed).
+    - It must be in the env **and** the compose `environment:` list. The branch adds it to `docker-compose.yml`
+      and `docker-compose-dev.yml`.
+    - Recreate the container (`docker compose up -d --force-recreate`); a restart doesn't pick it up.
+    - Use a different key per environment.
+    - Two migrations seed the WLP email templates (`2026_12_09_000001`, `2026_12_10_000001`) and run on boot.
 
 ## Rollback notes
 

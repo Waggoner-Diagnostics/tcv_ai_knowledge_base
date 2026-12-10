@@ -813,3 +813,120 @@ credit rows, then:
 `validationSchemaAddCredits.test.js`, and updates to `InvitedPatientsTab`, `PatientTestList`, `userCreditSlice`,
 `invitationErrors`, `testActionAvailability`, `GetCreditsPopup` tests. Not covered: the migrations on MySQL, the
 backfill against a production-shaped dump (the runbook's dry-run step is the check).
+
+---
+
+## WLP credit purchases webhook (WS-719, hotfix on `release/1.2.0`, branch `ws-719` `a052b844`, not merged)
+
+📌 **Status:** WS-719 is a **hotfix**. Branch `ws-719` was cut from and PRs into `release/1.2.0`, not `develop`. It is not
+merged. The indexes are not regenerated for it, so `INDEXES/*` and `PUBLIC_ROUTE_AUDIT.md` do not list the route yet. The
+earlier work-in-progress history (dummy commits) is still on branch `wlpTotcvUseradd`, which is what dev ran first.
+
+**What it is.** WS-719 ports the legacy CodeIgniter `Webhook::add_credits_by_email` (`v2/application/controllers/Webhook.php`
+in the old repo). **WLP** is a separate Waggoner client application that sells TestingColorVision credits. After a sale it
+calls TCV server-to-server. TCV then finds or creates the buyer's account and adds the credits. The legacy Shopify
+`index` / `order` webhooks in the same controller were **not** ported.
+
+### Endpoint (WS-719)
+
+`POST api/webhook/wlp/add-credits-by-email`. It is in the **public** part of `routes/api.php` (outside `auth:sanctum`),
+with middleware `throttle:60,1` and `VerifyWlpApiKey`.
+
+| Piece | File | Notes |
+|---|---|---|
+| Auth | `app/Http/Middleware/VerifyWlpApiKey.php` | Shared secret in header **`X-WLP-Api-Key`**, compared with `hash_equals` against `config('services.wlp.api_key')`. Key unset → **503** `api.wlp_not_configured` (fails closed). Missing/wrong key → **401** `api.wlp_invalid_api_key`, logged with the IP. Legacy had **no auth at all** |
+| Validation | `app/Http/Requests/WlpAddCreditsRequest.php` | Legacy field names kept: `email` (required, `email:rfc` — no DNS check, deliberately), `add_credits` (required int **1–100000**, `MAX_CREDITS`), optional `first_name`, `last_name`, `address`, `city`, `province`, `country`, `zip`. `email` is trimmed and lowercased in `prepareForValidation()`. 422 is the standard validation JSON |
+| Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). Any other error → 500 `api.error` (logged without the email) |
+| Logic | `app/Services/WlpCreditService.php::grant()` | See below |
+| Config | `config/services.php` `wlp.api_key` (`WLP_API_KEY`), `wlp.discount_code` (`WLP_DISCOUNT_CODE`, default `EYELOVEMYCHILD`) | `HttpStatus::SERVICE_UNAVAILABLE = 503` was added for the middleware |
+
+### What `WlpCreditService::grant()` does (WS-719)
+
+1. **Serialises per email**: `Cache::lock('wlp-credits:'.sha256(email), 30)->block(10)` plus one `DB::transaction`.
+   This is needed because `users.email` is **not unique** (dropped 2026-09-07). Without it, two concurrent calls create two accounts.
+2. **Finds the account** with `User::primaryForEmail()`. Otherwise `createCustomer()` creates one:
+   - `usertype` CUSTOMER, `account_status` active, `email_verified` `'no'`.
+   - Country, state and city go through `LegacyLocationResolver`. Text that doesn't resolve is kept in `legacy_country` / `legacy_state`.
+   - `password_setup_token` comes from `Password::broker('setup')`. Legacy used `md5(email)` as both password and token.
+   - The default test (`TestConstants::DEFAULT_TEST_TITLE`) is assigned.
+3. **Adds credits**: `Credits::addCreditsToUser($user, ['credits' => add_credits, 'source' => SOURCE_PURCHASE], null)`.
+   - `credited_by` is null (system action). `price_per_credit` / `total_price` are 0, since WLP sends no price.
+   - **Exactly `add_credits`.** Legacy added **one extra free credit** to every purchase; that is deliberately dropped.
+   - `SOURCE_PURCHASE` means an admin can't delete it as a manual grant.
+4. **Links the discount code** (`linkDiscountCode()`): adds the user to the `WLP_DISCOUNT_CODE` allowlist (`discount_code_users`).
+   - Only when the code exists **and already has allowlisted users**. Attaching one user to an open code would restrict it to that user ([DISCOUNT_CONTEXT](DISCOUNT_CONTEXT.md) allowlist flip).
+   - A missing or open code is skipped with a warning; the credits still land.
+   - Prod check 2026-12-08: legacy code id 6 = new id 5 `EYELOVEMYCHILD`, active, 205 allowlisted users.
+5. **After commit**, emails the buyer and writes the audit rows. A mail failure is logged and swallowed; the credits stand.
+
+### Credit expiry and WLP (WS-719 × WS-670)
+
+- **On `release/1.2.0`, WLP credits do not expire.** `addCreditsToUser()` there has no purchase expiry.
+- **Once the hotfix is merged forward into `develop`**, WS-670's `addCreditsToUser()` gives every `SOURCE_PURCHASE` grant `has_expiry = 1` and `expiry_date = purchaseExpiryDate()` (one year, UTC). WLP credits then expire like any purchase, with no WLP code change.
+- The emails and audit row read the grant's own `expiry_date`, so they follow automatically: blank on release, a date on develop.
+
+### Emails (WS-719)
+
+Two new editable `email_template` rows. A Super Admin edits them under Settings > Email Templates. The wording is
+**temporary**; the client will supply the final text, which is an edit in Settings, not a code change.
+
+| Dropdown label | Key | Notification | Sent when | Required link | Other placeholders |
+|---|---|---|---|---|---|
+| WLP Purchase - New User | `wlp_account_created` | `WlpAccountCreatedNotification` | account was created | `{{set_password_url}}` (`/set-password/{token}?email=`, 48 h setup broker) | `{{first_name}}` `{{last_name}}` `{{credits}}` `{{expiry_date}}` `{{coupon_code}}` |
+| WLP Purchase - Existing User | `wlp_credits_added` | `WlpCreditsAddedNotification` | account already existed | `{{login_url}}` (`config('app.frontend_app_url')` = `FRONTEND_URL` + `/app`, then `/login`) | same + `{{available_credits}}` (balance after this purchase; may be `Unlimited`) |
+
+- The legacy system sent **only** the new-user email (`website/set_pass_email_template.php`). The existing-user email is **new behaviour**.
+- New users no longer get `ResetPasswordNotification`'s generic set-password mail; they get the WLP email instead.
+- **Optional lines are dropped, not left blank.** Both notifications call `SystemEmailTemplateService::render(..., omitParagraphsWhenBlank: ['expiry_date', 'coupon_code'])`, which removes the whole `<p>` holding a blank placeholder:
+  - `{{expiry_date}}` (format `F j, Y`) is blank when the grant doesn't expire. That is always the case on `release/1.2.0`.
+  - `{{coupon_code}}` is filled only when the user was linked **and** the code's `status_label === 'active'`, so the email never offers an inactive, expired or limit-reached code.
+  - ⚠️ An admin who moves either placeholder into a paragraph with other text will lose that paragraph whenever the value is blank.
+- **Seeding:** each row has its own idempotent migration, `2026_12_09_000001_seed_wlp_account_created_email_template` and `2026_12_10_000001_seed_wlp_credits_added_email_template`. `2026_10_12_000002` had already run everywhere. Each `down()` deletes the row only while its body is unchanged.
+  - ⚠️ Dev ran the first migration from the `wlpTotcvUseradd` branch, so its `wlp_account_created` row holds the older body with **no expiry paragraph**. Changing `SystemEmailDefaults` doesn't update stored rows.
+- **Labels:** `TestEmailTemplateController::SYSTEM_TEMPLATES` and `SYSTEM_LINK_LABELS` hold the dropdown labels and link labels (`Set Password`, `Sign In`). The SPA needs no change; it is driven by the backend's `available` list.
+
+### Audit (WS-719)
+
+Both rows have a **null actor** (system action):
+- **`New User is registered`** (`accountEventKey(CUSTOMER, 'created')`): written for a new account, with details Name, Email, Source `WLP`.
+- **`Credits assigned to user account`** (`creditEventKey(usertype, 'assigned')`): written for every purchase, with details Type `Fixed`, Credits, Source `WLP purchase`, Added Date, Expiry Date (blank on release).
+
+### Deploy (WS-719)
+
+- `WLP_API_KEY` must be in the server env (`BACKEND_ENV`) **and** in the compose `environment:` allowlist. The branch adds `WLP_API_KEY: ${WLP_API_KEY}` to `docker-compose.yml` and `docker-compose-dev.yml`.
+- Compose is devops-owned, so call this out in the PR.
+- Recreate the container (`docker compose up -d --force-recreate`); a restart does not pick up new env.
+- With the key missing, every WLP call gets a 503, which is the first thing to check if "WLP buyers got no credits".
+- Use **one key per environment** (dev, QA, UAT, prod), shared with the WLP team over a secure channel only.
+- WLP needs only the new URL and the header. The payload is the legacy one.
+
+### ☠️ Traps (WS-719)
+
+1. **No idempotency.** A WLP retry after a timeout, where TCV succeeded but the response was lost, **adds the credits twice**.
+   - The payload has no order id to dedupe on.
+   - The per-email lock only stops *concurrent* duplicates, not sequential ones.
+   - If WLP retries, add an `order_id` field and a unique key.
+2. **`users.email` is not unique.** `primaryForEmail()` picks the account. Never replace it with `where('email')->first()`.
+3. **The shared secret is static.** There is no HMAC over the body and no timestamp, so a leaked key works until rotated. See [SECURITY S-25](../SECURITY.md#s-25--wlp-webhook-is-guarded-by-a-static-shared-secret-with-no-replay-protection).
+4. **The 409 is "busy", not "failed".** A second call for the same address within 10 s of the first gets 409 with nothing written. WLP must retry it.
+5. **Validation is all-or-nothing.** A payload over the length limits (e.g. `zip` > 20) is rejected 422 and no credits are added, so WLP has to fix and resend.
+
+### Tests (WS-719)
+
+`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 19 tests:
+- API key 401 and 503.
+- A new account gets exactly the credits bought, with `SOURCE_PURCHASE`, the coupon link, the WLP email (not `ResetPasswordNotification`) and both audit titles.
+- Welcome and credits-added email content: balance, coupon and links.
+- Admin-edited rows, and the fallback when a row is missing.
+- Repeat purchases add up.
+- An open code is not restricted to one user.
+- A missing or inactive code is omitted from the email.
+- The audit Expiry Date matches the grant.
+- The expiry paragraph is shown or dropped.
+- An unmapped country is kept as text.
+- A minimal payload is accepted.
+- Invalid payloads are rejected (data provider).
+
+`tests/Feature/Settings/SystemEmailTemplateTest.php` also expects the two new dropdown keys.
+
+The full suite on `release/1.2.0` had the same failures with and without the branch.

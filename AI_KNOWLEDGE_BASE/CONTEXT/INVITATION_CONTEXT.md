@@ -1276,8 +1276,13 @@ Frontend `Verification.test.js`, `PatientTestList.test.js`.
 | 5 | Set Password for a New Account (`ResetPasswordNotification`, `isReset=false`) | `email_template` | `set_password` | `{{set_password_url}}` (+ `{{first_name}}`, `{{last_name}}`) |
 | 6 | Password Reset (`ResetPasswordNotification`, `isReset=true`) | `email_template` | `password_reset` | `{{reset_url}}` (+ names) |
 | 7 | Integrated Partner Test URL (`OrganizationTestUrlNotification`, fired by `SendAfterPasswordReset`) | `email_template` | `organization_test_url` | `{{test_url}}` (+ `{{organization_name}}`) |
+| 8 | WLP Purchase - New User (`WlpAccountCreatedNotification`) — **WS-719**, hotfix on `release/1.2.0`, unmerged | `email_template` | `wlp_account_created` | `{{set_password_url}}` (+ names, `{{credits}}`, `{{expiry_date}}`, `{{coupon_code}}`) |
+| 9 | WLP Purchase - Existing User (`WlpCreditsAddedNotification`) — **WS-719**, unmerged | `email_template` | `wlp_credits_added` | `{{login_url}}` (+ names, `{{credits}}`, `{{available_credits}}`, `{{expiry_date}}`, `{{coupon_code}}`) |
 
 There is **no "Welcome" template** anywhere in the backend; "Welcome" only survives in old subject strings.
+(**WS-719**, unmerged: row 8 is effectively a welcome email, for WLP buyers only.)
+
+**WS-719 rows 8–9:** both drop the `{{expiry_date}}` and `{{coupon_code}}` paragraphs when the value is blank, via `render(..., omitParagraphsWhenBlank: [...])`. The wording is temporary, pending the client's copy. Details in [CREDITS_CONTEXT](../CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged).
 
 **API (`routes/api.php`, `auth:sanctum` group, `TestEmailTemplateController`):**
 - `GET api/test-email-templates`: original keys `test_link` / `org_test_link` unchanged, plus `system_templates` (map name -> `{id, subject, body, type, last_modified, placeholders}`) and `available` (ordered `[{key,label,source}]`, only templates whose row exists). Account-email order and labels live in the controller constant `SYSTEM_TEMPLATES` (`TestEmailTemplateController.php:35-42`); the two test-invitation labels are hard-coded in `availableTemplates()` (`:97`, `:100`).

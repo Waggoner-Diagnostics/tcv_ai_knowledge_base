@@ -9,6 +9,7 @@ Five external dependencies plus per-organisation LMS providers. Credentials all 
 | **AWS S3** | Test plate images (private, pre-signed URLs) | `SecureImageService`, `UploadTestPlates` command | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET` |
 | **HubSpot** | Contact / enquiry form | `HubSpotService::submitEnquiry()` ← `ContactController` | `HUBSPOT_ACCESS_TOKEN` |
 | **Cloudflare Turnstile** | Bot defence on the public org patient forms | `TurnstileService::verify()` | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` |
+| **WLP** (inbound, **WS-719**, unmerged) | Waggoner client app that sells TCV credits and calls TCV after a sale | `VerifyWlpApiKey`, `WlpWebhookController`, `WlpCreditService` | `WLP_API_KEY`, `WLP_DISCOUNT_CODE` |
 | **LMS providers** | Completion reporting, per organisation | `app/Services/Lms/Providers/*` | stored per-org in `lms_provider_configs.config` |
 
 SDKs: `stripe/stripe-php ^17.4`, `aws/aws-sdk-php ^3.376` + `league/flysystem-aws-s3-v3`.
@@ -158,6 +159,17 @@ patient creation stops working in a new environment.
 ☠️ `App\Rules\TurnstileToken` exists as a validation rule but **is referenced nowhere**. Verification is
 done imperatively in the controller instead. Do not assume the rule is protecting a form.
 
+## WLP (inbound webhook, WS-719, hotfix on `release/1.2.0`, unmerged)
+
+WLP is another Waggoner application. It sells TestingColorVision credits and calls
+`POST api/webhook/wlp/add-credits-by-email` with header `X-WLP-Api-Key`. TCV makes **no** outbound call to WLP.
+
+The payload keeps the legacy field names (`email`, `add_credits`, names, address fields), so moving WLP off the old
+CodeIgniter URL needs only the new URL and the header.
+
+☠️ With no `WLP_API_KEY` the endpoint answers 503 to every call (fails closed). Check that first when "WLP buyers got no
+credits". Full flow in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged).
+
 ## LMS providers
 
 Per-organisation, configured in `lms_provider_configs` and dispatched through `LmsProviderRegistry`:
@@ -225,6 +237,7 @@ no route, endpoint or table count changes otherwise.
 | S3 | plates return `null` URLs → the test player shows blank plates, logged as *"Failed to generate secure plate URL"* |
 | HubSpot | `POST api/contact` → 500 with the upstream message |
 | Turnstile | org patient intake blocked (fails closed) |
+| WLP (`WLP_API_KEY` unset) | every WLP purchase call gets 503; no account or credits created on the TCV side (**WS-719**) |
 | LMS endpoint | deliveries retry 30 s → 2 m → 10 m → 1 h → 6 h, then dead-letter — **if a queue worker exists** |
 
 ## Adding an integration

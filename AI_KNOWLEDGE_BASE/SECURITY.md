@@ -923,6 +923,22 @@ gate (closing [S-19](#s-19--delete-apicreditsid-let-any-authenticated-user-mutat
 `ManageCreditsAmountPaidTest`. 📌 Worth an audit-log check on production for `credits` rows with
 `credited_by` = a non-Super-Admin before the fix shipped.
 
+### S-25 — WLP webhook is guarded by a static shared secret with no replay protection
+
+**Severity: low** (by design; **WS-719**, hotfix on `release/1.2.0`, branch `ws-719`, not merged).
+
+`POST api/webhook/wlp/add-credits-by-email` is public. Its only gate is `VerifyWlpApiKey`: the `X-WLP-Api-Key` header,
+compared in constant time (`hash_equals`), plus `throttle:60,1`.
+- **Better than before:** the legacy endpoint it replaces had **no authentication**, so anyone with the URL could grant
+  credits to any address. The new gate fails **closed**: with `WLP_API_KEY` unset every call is a 503.
+- **What's left:** the key is static. There is no body HMAC, no timestamp and no order id, so a leaked key mints credits
+  until it is rotated, and a replayed request adds credits again. That last point is also the
+  [no-idempotency trap](CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged).
+- **Mitigations:** use one key per environment, share keys only over a secure channel, and rotate any key shown in a
+  screenshot or chat. Every grant is audited with a null actor
+  and Source `WLP purchase`.
+- **Hardening, if WLP can change:** sign the body (HMAC + timestamp) and send an `order_id` stored under a unique key.
+
 ---
 
 ## Summary table
@@ -951,6 +967,7 @@ gate (closing [S-19](#s-19--delete-apicreditsid-let-any-authenticated-user-mutat
 | `S-21` | Patient blind indexes are **unsalted md5 under one global key** (`ws-459`, new on `develop` 2026-09-18). Leaks equality without the key; a dump + the key confirms guessed emails/names for every patient at once. ☠️ The former committed default is **burned**. Net gain overall — the PII itself is now encrypted at rest | **medium** | `config/legacy.php` · `LegacyEncrypter:249` · `Patient::BLIND_INDEXES` |
 | `S-22` | ☠️ **(mitigated on `fix/protected-routes-03nov` 2026-11-04, committed, unmerged)** **`UserController` has no authorization at all.** Any signed-in account lists every user, reads any user, and **promotes itself to super admin** with `PUT api/users/{own id}` `usertype: 1` (reproduced 2026-09-23). The profile screen shares the route, so the fix is a `UserPolicy`, not a blanket gate | **critical** | `routes/api.php:171-174` · `UserController` · `UserRequest::authorize()` |
 | `S-24` | ✅ **fixed on `develop`** (WS-670, PR #412, 2026-12-10) — `POST api/credits` (`CreditsAddRequest::authorize()` returned `true`) let any signed-in user grant credits to any `user_id`, **Unlimited included** | ~~critical~~ | `CreditsAddRequest` · `CreditsController::store()` |
+| `S-25` | WLP webhook (**WS-719**, unmerged) — public, gated by a static `X-WLP-Api-Key` (fails closed); no HMAC, no replay or idempotency guard. Legacy had no auth | low | `VerifyWlpApiKey` · `WlpCreditService` |
 | `S-23` | `assignTest` read `test_invitation_id` from request input, forgeable on every tier but TestSession: skips the credit check/charge and stamps another invitation (fixed on `feat/WS-699-existing-test-taker-reuse`, not merged) | **medium** | `TestController::assignTest` · PDF signer lookup |
 
 ---
