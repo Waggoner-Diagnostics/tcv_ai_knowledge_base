@@ -204,6 +204,28 @@ the part to remember:
   field and the separator-only value — plus the caps and the blank-is-valid rule. Run it before touching
   any of them ([TESTING.md](../TESTING.md)).
 
+**State / Region is required only when the billing country has states** (fix on
+`fix/checkout-optional-state`, frontend PR #536, 2026-12-10, not yet on `develop`). Before it, the field
+always carried a `*` and `isBillingComplete` always required `billingInfo.stateRegion`, so a customer
+whose country has no states could never enable Pay, on `/user-panel/checkout` or in the Get Credits
+popup (which embeds the same `Checkout` component):
+
+- `Checkout.js` derives `countryStates = getStates(billingInfo.country_id)` and
+  `requiresState = countryStates.length > 0`. The field follows the Register / `NewUserModal` /
+  Settings ▸ Profile rule: shown **unstarred** before a country is picked, shown and required when the
+  country has states, **hidden** when it has none.
+- `requiresState` is passed to `PaymentForm` as a **prop** (default `true`), not as a key on
+  `billingInfo`. The gate is `(!requiresState || billingInfo.stateRegion)`. ⚠️ Any new screen that
+  renders `PaymentForm` must pass it, or the default keeps State required.
+- The Stripe address sends `state: billingInfo.stateRegion || undefined`. It is the same rule as `phone`
+  above: omit the key rather than send `""`.
+- No backend change, because none is needed: billing fields never reach Laravel (`api/payment/initialize`
+  and `confirm` take no address). Where the backend stores a state, `UpdateProfileRequest` and
+  `UserRequest` already use `Rule::when(country has states, required)`.
+- ⚠️ The "required only if the country has states" rule is now **copied in four screens** (Register's
+  `registerSchema(hasStates)`, `userValidationSchema`, `ProfileSchema`, and Checkout's `requiresState`).
+  Change one and you need to change the others.
+
 The form pre-fills from `auth.user` (`user.phone_no`, `user.state_id`, …), which is why the profile-save
 sync in trap 9 of [AUTH_CONTEXT](AUTH_CONTEXT.md#-traps) matters here.
 

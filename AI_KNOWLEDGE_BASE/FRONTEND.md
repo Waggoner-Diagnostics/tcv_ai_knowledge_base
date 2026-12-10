@@ -1052,6 +1052,10 @@ Regenerated every run; the current state:
   A field collected on more than one screen belongs here, not inline in each component: the phone rule
   existed only inside `Checkout.js`'s change handler, which is how the pre-filled value reached Stripe
   unvalidated ([BILLING_CONTEXT](CONTEXT/BILLING_CONTEXT.md) trap 8).
+- **A Country → State pair requires State only when that country has states.** Show the field
+  unstarred before a country is picked, and hide it when the country has none. Register, `NewUserModal`,
+  Settings ▸ Profile and (since frontend PR #536, 2026-12-10) Checkout all do this. Checkout used to
+  always require it, which blocked Pay for countries with no states ([BILLING_CONTEXT](CONTEXT/BILLING_CONTEXT.md) trap 8).
 - Prefer `createPaginatedCrudSlice` over `createCrudSlice` for anything paginated.
 - **A server-sorted column's `id` must be a key the endpoint allow-lists**, and a page that fetches into
   local state must drop out-of-date responses. See
