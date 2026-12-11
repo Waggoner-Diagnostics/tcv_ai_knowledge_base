@@ -104,9 +104,12 @@ token if the stored one has expired. See [CONTEXT/AUTH_CONTEXT.md](CONTEXT/AUTH_
 
 `TCV-Frontend/src/apis/AxiosInstance.js` attaches, in priority order:
 1. `sessionStorage.impersonateToken`
-2. `?impersonateToken=` query param (stored into sessionStorage on first sight)
-3. `localStorage.test_invitation_session_token` — only on `/test-invitation/*`, `/organization/*`, `/test/resume/*`
-4. `localStorage.auth.token` (falling back to `localStorage.token`)
+2. `localStorage.test_invitation_session_token` — only on `/test-invitation/*`, `/organization/*`, `/test/resume/*`
+3. `localStorage.auth.token` (falling back to `localStorage.token`)
+
+The `?impersonateToken=` query param is **no longer read** (WS-538, frontend PR #535, on `develop`
+2026-12-10) — a link could otherwise switch a tab onto another account. Nothing in the SPA writes
+`sessionStorage.impersonateToken` any more either; tier 1 only serves a session that was already open.
 
 On **401** it clears storage and redirects to `/login`, **except** on those same public paths. See
 [FRONTEND.md](FRONTEND.md).

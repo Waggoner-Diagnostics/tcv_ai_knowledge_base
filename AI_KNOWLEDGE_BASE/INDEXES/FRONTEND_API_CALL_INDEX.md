@@ -1,6 +1,6 @@
 # Frontend → Backend API Call Index
 
-**93 distinct calls** found across 307 TCV-Frontend source files, matched against the 171 backend endpoints in [API_ENDPOINT_INDEX.md](API_ENDPOINT_INDEX.md).
+**92 distinct calls** found across 307 TCV-Frontend source files, matched against the 171 backend endpoints in [API_ENDPOINT_INDEX.md](API_ENDPOINT_INDEX.md).
 
 > **Lower bound, not a census.** These come from a lexical scan for literal `axios*.<verb>('…')`
 > URLs. A URL built at runtime from variables is invisible to it, so *absent from this table*
@@ -25,7 +25,6 @@
 | GET | `/api/dropdown/organization-settings-options` | `API-035` DropdownValuesController@activeOrgSettingsOptions | [src/apis/miscApis.js:70](../../../TCV-Frontend/src/apis/miscApis.js#L70) |
 | GET | `/api/dropdown/organization-types` | `API-036` DropdownValuesController@activeOrganizationTypes | [src/apis/miscApis.js:34](../../../TCV-Frontend/src/apis/miscApis.js#L34) |
 | GET | `/api/dropdown/privileges` | `API-037` DropdownValuesController@activePrivileges | [src/apis/miscApis.js:52](../../../TCV-Frontend/src/apis/miscApis.js#L52) |
-| POST | `/api/impersonate/{param}` | `API-038` AuthController@impersonateUser | [src/redux/slices/impersonateSlice.js:8](../../../TCV-Frontend/src/redux/slices/impersonateSlice.js#L8) |
 | POST | `/api/login` | `API-039` AuthController@login | [src/redux/slices/auth/loginSlice.js:12](../../../TCV-Frontend/src/redux/slices/auth/loginSlice.js#L12) |
 | POST | `/api/logout` | `API-040` AuthController@logout | [src/redux/slices/auth/loginSlice.js:74](../../../TCV-Frontend/src/redux/slices/auth/loginSlice.js#L74) |
 | POST | `/api/organization/patient/default` | `API-041` OrganizationPatientController@storeDefaultPatient | [src/redux/slices/patientSlice.js:38](../../../TCV-Frontend/src/redux/slices/patientSlice.js#L38) |
@@ -55,7 +54,7 @@
 | POST | `/api/resend-test-link` | `API-087` PatientController@resendTestLink | [src/redux/slices/tests/patientTestSlice.js:27](../../../TCV-Frontend/src/redux/slices/tests/patientTestSlice.js#L27) |
 | POST | `/api/resend-verification-by-token` | `API-088` AuthController@resendVerificationByToken | [src/apis/miscApis.js:95](../../../TCV-Frontend/src/apis/miscApis.js#L95) |
 | POST | `/api/resend_email_verification_link` | `API-089` AuthController@resendEmailVerificationLink | [src/redux/slices/auth/loginSlice.js:53](../../../TCV-Frontend/src/redux/slices/auth/loginSlice.js#L53) |
-| POST | `/api/stop-impersonate/{param}` | `API-095` AuthController@stopImpersonation | [src/redux/slices/impersonateSlice.js:20](../../../TCV-Frontend/src/redux/slices/impersonateSlice.js#L20) |
+| POST | `/api/stop-impersonate/{param}` | `API-095` AuthController@stopImpersonation | [src/redux/slices/impersonateSlice.js:8](../../../TCV-Frontend/src/redux/slices/impersonateSlice.js#L8) |
 | GET | `/api/stripe/payment-methods` | `API-098` StripePaymentController@getPaymentMethods | [src/redux/slices/payment/paymentSlice.js:90](../../../TCV-Frontend/src/redux/slices/payment/paymentSlice.js#L90) |
 | DELETE | `/api/stripe/payment-methods/{param}` | `API-100` StripePaymentController@removePaymentMethod | [src/redux/slices/payment/paymentSlice.js:102](../../../TCV-Frontend/src/redux/slices/payment/paymentSlice.js#L102) |
 | GET | `/api/stripe/transactions` | `API-101` PaymentController@getTransactions | [src/redux/slices/transaction/transactionSlice.js:9](../../../TCV-Frontend/src/redux/slices/transaction/transactionSlice.js#L9) |
