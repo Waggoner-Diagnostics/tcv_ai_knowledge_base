@@ -836,7 +836,7 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
 |---|---|---|
 | Auth | `app/Http/Middleware/VerifyWlpApiKey.php` | Shared secret in header **`X-WLP-Api-Key`**, compared with `hash_equals` against `config('services.wlp.api_key')`. Key unset → **503** `api.wlp_not_configured` (fails closed). Missing/wrong key → **401** `api.wlp_invalid_api_key`, logged with the IP. Legacy had **no auth at all** |
 | Validation | `app/Http/Requests/WlpAddCreditsRequest.php` | Legacy field names kept: `email` (required, `email:rfc` — no DNS check, deliberately), `add_credits` (required int **1–100000**, `MAX_CREDITS`), optional `first_name`, `last_name`, `address`, `city`, `province`, `country`, `zip`. `email` is trimmed and lowercased in `prepareForValidation()`. 422 is the standard validation JSON |
-| Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). Any other error → 500 `api.error`, logged as exception class, code, `file:line` and `credits` only. There is no `getMessage()` and no exception object, because a `QueryException` message carries the SQL bindings: the buyer's email, name and address (WS-719) |
+| Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). `WlpAccountNotEligibleException` → **422** with `error_code` `WLP_ACCOUNT_DELETED` / `WLP_ACCOUNT_RESTRICTED` / `WLP_ACCOUNT_NOT_ELIGIBLE` (nothing written, **not** retryable; see the refusals below), logged as a warning with `user_id`, `account_status` and `credits` where known (WS-719). Any other error → 500 `api.error`, logged as exception class, code, `file:line` and `credits` only. There is no `getMessage()` and no exception object, because a `QueryException` message carries the SQL bindings: the buyer's email, name and address (WS-719) |
 | Logic | `app/Services/WlpCreditService.php::grant()` | See below |
 | Config | `config/services.php` `wlp.api_key` (`WLP_API_KEY`), `wlp.discount_code` (`WLP_DISCOUNT_CODE`, default `EYELOVEMYCHILD`) | `HttpStatus::SERVICE_UNAVAILABLE = 503` was added for the middleware |
 
@@ -844,7 +844,27 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
 
 1. **Serialises per email**: `Cache::lock('wlp-credits:'.sha256(email), 30)->block(10)` plus one `DB::transaction`.
    This is needed because `users.email` is **not unique** (dropped 2026-09-07). Without it, two concurrent calls create two accounts.
-2. **Finds the account** with `User::primaryForEmail()`. Otherwise `createCustomer()` creates one:
+2. **Finds the account** with `User::primaryForEmail()`, then **refuses an account that can't buy**
+   (`assertAccountCanBuy()`, WS-719). It throws `WlpAccountNotEligibleException` before anything is written: no
+   account, no credits, no allowlist link, no email. The controller answers **422**:
+
+   | Case | `error_code` | Message key | Log warning |
+   |---|---|---|---|
+   | No live account, and a **deleted customer or organisation** holds the address. It keeps blocking it, as in `UserRequest` | `WLP_ACCOUNT_DELETED` | `api.wlp_account_deleted` | `WLP purchase refused: deleted account.` + `credits` |
+   | The matched account is **inactive or suspended**. Only happens when no active account holds the address, because `candidatesForEmail()` ranks an active one first | `WLP_ACCOUNT_RESTRICTED` | `api.wlp_account_restricted` | `… restricted account.` + `user_id`, `account_status`, `credits` |
+   | The matched account is a **Super Admin** (checked before status) | `WLP_ACCOUNT_NOT_ELIGIBLE` | `api.wlp_account_not_eligible` | `… Super Admin account.` + `user_id`, `credits` |
+
+   - Messages (WS-719):
+     - Deleted: "The account for this email address has been deleted. Your credit purchase could not be completed. Please contact TestingColorVision support."
+     - Restricted: "The account for this email address is restricted. Your credit purchase could not be completed. Please contact TestingColorVision support."
+     - Super Admin: "This email address belongs to a Super Admin account. Your credit purchase could not be completed. Please contact TestingColorVision support."
+   - All three are sent **after** WLP has charged the buyer (WLP calls TCV after the sale), so each refusal needs a refund on the WLP side.
+   - ⚠️ The Super Admin message tells WLP that the address belongs to an admin. Only callers holding the API key see it.
+   - **Organisation** accounts are credited like customers.
+   - A **deleted Super Admin** gives its address up, so a new customer account is still created.
+   - Refusals are logged only; there is no audit row.
+
+   Otherwise, when no account matched, `createCustomer()` creates one:
    - `usertype` CUSTOMER, `account_status` active, `email_verified` `'no'`.
    - Country, state and city go through `LegacyLocationResolver`. Text that doesn't resolve is kept in `legacy_country` / `legacy_state`.
    - `password_setup_token` comes from `Password::broker('setup')`. Legacy used `md5(email)` as both password and token.
@@ -917,10 +937,13 @@ Both rows have a **null actor** (system action):
 6. **A purchase on an Unlimited account can be absorbed.** Under `CREDITS_BALANCE_SOURCE=legacy` (the default), once
    the Unlimited grant lapses, all-time consumption can swallow the new grant (this file's main trap 10, not this list). The grant is flagged, not
    refused; search the logs for "holds Unlimited" or the audit for `Note: Account holds Unlimited`.
+7. **A 422 refusal means WLP has charged a buyer who got nothing.** WLP must not retry it. The buyer needs support
+   (reactivate or restore the account, or refund), so search the logs for "WLP purchase refused". Treat a 422 with an
+   `error_code` as an account refusal, and a 422 with `errors` as a payload fault.
 
 ### Tests (WS-719)
 
-`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 23 tests:
+`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 29 tests:
 - API key 401 and 503.
 - A new account gets exactly the credits bought, with `SOURCE_PURCHASE`, the coupon link, the WLP email (not `ResetPasswordNotification`) and both audit titles.
 - Welcome and credits-added email content: balance, coupon and links.
@@ -936,6 +959,8 @@ Both rows have a **null actor** (system action):
 - A purchase on an Unlimited account is granted but flagged (warning and audit `Note`); a normal account gets no `Note`.
 - While the per-email lock is held, the call gets 409 and nothing is written (`Sleep::fake(syncWithCarbon: true)` keeps the 10 s wait instant).
 - An unexpected failure is logged without the buyer's email or name.
+- Refusals: a deleted customer or organisation; inactive and suspended accounts; a Super Admin. Each returns 422 with its `error_code`, and the test checks that no credits, allowlist link or email were written.
+- Still credited: an address held only by a deleted Super Admin (gets a new account), an active account that shares its address with a restricted one, and an Organisation.
 
 `tests/Feature/Settings/SystemEmailTemplateTest.php` also expects the two new dropdown keys.
 
