@@ -11,6 +11,7 @@ unmerged) extends that one to **deleted** accounts and to letting an in-clinic t
 | `FlexibleAuthMiddleware` | `MW-002` | alias `FlexibleAuthMiddleware` | The four-tier session gate |
 | `LmsSessionStatusMiddleware` | `MW-003` | alias `lms.status` | Parameterised; conditional |
 | `RestrictIpMiddleware` | `MW-004` | **appended globally** in `bootstrap/app.php` | Runs on every request. Since `ws-449` also the whole of `GET api/access-check` |
+| `EnsureFeatureEnabled` | — (ID assigned on regeneration) | alias `feature:<config.key>` (branch `WS-714`, backend PR #415, open) | Answers 404 (`api.endpoint_not_found`) when the config value is falsy, so a route can be switched off with its code kept. Returns the response itself because `abort(404)` becomes a 500 ([ERROR_HANDLING.md](ERROR_HANDLING.md)). Used only on `api/distributor-enquiry` |
 | `RestrictAccountMiddleware` | `MW-005` | **appended globally**, after `RestrictIpMiddleware` (branch only, see below) | Refuses every bearer token of a restricted account with `ACCOUNT_RESTRICTED`, and (branch `fix/account-deleted-popup`) of a deleted one with `ACCOUNT_DELETED` — except six test-taking routes, for the account's own unfinished test |
 
 📌 `EnsureTokenIsValid` (dead, never aliased) was **deleted** when `tcv-backend-codefix` merged; its old
@@ -26,6 +27,15 @@ or bearer token), `free-order` (5/min per account, `ws-451`) and `patient-export
 `patient.exported` ([PATIENT_CONTEXT](CONTEXT/PATIENT_CONTEXT.md#patient-csv-export--on-develop-since-2026-09-29-pr-291--420)). ☠️ The `|ip` half is only as trustworthy as `$request->ip()`, which
 since `ws-449` is forgeable by the traced chain
 ([S-16](SECURITY.md#status-2026-09-17--both-backend-halves-shipped-the-frontend-nginx-precondition-did-not)).
+
+☠️ **Route middleware runs in Laravel's priority-list order, not the order you write it** (WS-714). `throttle`
+(`ThrottleRequests` / `ThrottleRequestsWithRedis`) is in the framework's priority list; a middleware that
+isn't gets sorted after it. So `['feature:…', 'throttle:10,1']` still throttled first: a switched-off route
+sent `X-RateLimit-*` headers, and its 11th request in a minute got a 500 (`ThrottleRequestsException`, see
+[ERROR_HANDLING.md](ERROR_HANDLING.md)) instead of 404. Fix, in `bootstrap/app.php`:
+`$middleware->prependToPriorityList(before: [ThrottleRequests::class, ThrottleRequestsWithRedis::class], prepend: EnsureFeatureEnabled::class)`.
+Name both throttle classes: the alias resolves to the Redis one when the cache store is Redis. Any new
+gate that must run before throttling needs the same. Test: `DistributorEnquiryDisabledTest` (12 requests, all 404, no rate-limit headers).
 
 ---
 

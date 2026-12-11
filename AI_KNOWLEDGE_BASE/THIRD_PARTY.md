@@ -109,6 +109,13 @@ sends neither. Neither field is stored or audited. Tests in `ContactFormTest`.
 connect); every other HubSpot caller — `DistributorController`, plain enquiries — keeps Laravel's default timeout. Full
 rules: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged-backend-pr-397-frontend-prs-519520).
 
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): distributor enquiries no longer go through `HubSpotService`.**
+The website's `/distributors/signup` embeds HubSpot form `1b6a9eac-7f0e-4bd7-b9fb-f624796ea27d` (portal
+`48248320`, `na1`) and posts straight to HubSpot, and `DistributorController` is switched off by default
+(`DISTRIBUTOR_ENQUIRY_ENABLED`). So the "Distributor Enquiry from …" ticket subject, the empty-property
+stripping below and `allowUpdatingExistingContact: false` no longer apply to them: HubSpot's own form
+settings decide how a matching email is handled. Details: [WEBSITE.md](WEBSITE.md#the-five-api-routes--a-server-side-proxy-not-a-backend).
+
 ☠️ **Empty properties are stripped before the upsert, on purpose.** `submitEnquiry()` runs the property
 array through `array_filter(… !== '' && !== null)` before searching HubSpot. The upsert path **PATCHes
 the whole array onto an existing contact**, so an empty value would overwrite whatever the CRM already
@@ -179,8 +186,8 @@ Per-organisation, configured in `lms_provider_configs` and dispatched through `L
 
 `nnjeim/world` seeds the `countries` / `states` tables behind `DropdownValuesController::getCountriesWithStates()`
 (F-081, `GET api/countries-with-states`) — the one source for every country/state dropdown in the
-product: the website's distributor-enquiry form (`DistributorSignupClient.jsx`) and `AuthModal.jsx`
-sign-up modal, plus `TCV-Frontend`'s Register, Checkout, `NewUserModal`, `OrganisationModal`,
+product: the website's `AuthModal.jsx` sign-up modal (and its distributor-enquiry form,
+`DistributorSignupClient.jsx`, until WS-714 replaced it with a HubSpot embed), plus `TCV-Frontend`'s Register, Checkout, `NewUserModal`, `OrganisationModal`,
 Profile/Settings and Admin user tables (all via `loginSlice.js`'s `fetchCountries` thunk). **Neither
 frontend sorts the list client-side** — both render whatever order the backend returns.
 
