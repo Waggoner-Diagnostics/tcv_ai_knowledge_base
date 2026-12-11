@@ -759,6 +759,16 @@ record by claiming their email. Nothing persists locally (HubSpot is the system 
 *failed* forward writes an audit row. No action needed; listed here so the count change is not read as
 a regression. Compare `ContactController`, which follows the same pattern.
 
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): switched off by default.** The route now runs
+`EnsureFeatureEnabled` (`feature:services.hubspot.distributor_enquiry_enabled`, env
+`DISTRIBUTOR_ENQUIRY_ENABLED`, default off), which answers 404 before validation and before the throttle
+([MIDDLEWARE.md](MIDDLEWARE.md)). The controller, FormRequest and audit key are kept so it can be turned
+back on. ⚠️ The route is still *registered*, so the generated
+[PUBLIC_ROUTE_AUDIT](INDEXES/PUBLIC_ROUTE_AUDIT.md) keeps counting it as public; that is expected. The
+website no longer calls it: distributor enquiries go straight from an embedded HubSpot form to HubSpot
+([WEBSITE.md](WEBSITE.md#the-five-api-routes--a-server-side-proxy-not-a-backend)), so
+`allowUpdatingExistingContact: false` no longer protects them. That is an open review point there.
+
 ---
 
 They used to be registered at the top of `routes/api.php`, **before** the `FlexibleAuthMiddleware` group

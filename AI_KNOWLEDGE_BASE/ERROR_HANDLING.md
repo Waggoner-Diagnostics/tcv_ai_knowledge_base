@@ -36,6 +36,9 @@ Two exception types are handled. **Everything else becomes a 500.**
 | `ThrottleRequestsException` (`throttle:10,1`) | 429 | **500** |
 | any `HttpException` a package throws | its own | **500** |
 
+⭐ Code that needs a real 404 must **return** it (`ApiResponse::error(HttpStatus::NOT_FOUND, …)`), not
+`abort(404)`. `EnsureFeatureEnabled` (WS-714) does this ([MIDDLEWARE.md](MIDDLEWARE.md)).
+
 `findOrFail` and `firstOrFail` are used throughout — `TestExecutionService`, `CreditsController`,
 `PatientController`, `TestInvitationController`. **A missing record presents as a server error.**
 

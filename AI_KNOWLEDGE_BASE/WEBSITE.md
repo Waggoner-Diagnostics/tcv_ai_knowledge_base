@@ -46,7 +46,7 @@ caught up.
 
 The repo ships its own `CLAUDE.md`. **The "no API routes, static content only" claim was corrected on
 2026-08-26** — it describes the proxy routes accurately, though it predates the fifth
-(`/api/distributor-enquiry`) and the sixth, `/api/website-contact` (`ws-690`), which is **not a proxy at
+(`/api/distributor-enquiry` — deleted again by WS-714) and the sixth, `/api/website-contact` (`ws-690`), which is **not a proxy at
 all** — its "every API route proxies to TCV-Backend" framing is now wrong. Two caveats remain: it points at
 `../docs/07-website.md`, a **legacy doc set outside this KB** that nothing here maintains, and it is
 still not the authority. Trust this page.
@@ -78,7 +78,7 @@ POST /api/auth                 → {API_URL}/api/login
 POST /api/register             → {API_URL}/api/register
 GET  /api/countries            → {API_URL}/api/countries-with-states
 POST /api/logout               → {API_URL}/api/logout
-POST /api/distributor-enquiry  → {API_URL}/api/distributor-enquiry   ← added on website-integration, now on develop
+POST /api/distributor-enquiry  → {API_URL}/api/distributor-enquiry   ← added on website-integration, now on develop; deleted by WS-714 (PR #75, open)
 ```
 
 They exist to solve **CORS**: the browser only ever talks to the website's own origin, and Next.js
@@ -105,6 +105,35 @@ correctly does **not** copy `/api/register`'s dev-only body echo. It replaced a 
 (`DistributorController@submit`, rate-limited `10/min`) instead of opening the visitor's mail client.
 Nothing is stored on the website side. `components/Header.jsx` gained the Distributors entry in the same
 line of work.
+
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): `/distributors/signup` is now an embedded HubSpot form, and this proxy is gone.**
+PR #75 deletes `app/api/distributor-enquiry/route.js` and the custom form in
+`views/DistributorSignupClient.jsx` (fields, validation, country/state lookup). The page keeps its hero,
+breadcrumb and sidebar; its body is `components/HubSpotForm.jsx`, configured by `lib/hubspot.js`
+(`embed: 'frame'`, `region: 'na1'`, portal `48248320`, form `1b6a9eac-7f0e-4bd7-b9fb-f624796ea27d`).
+Submissions go browser → HubSpot; neither this site nor TCV-Backend sees them. Backend PR #415 switches
+the old endpoint off ([SECURITY.md](SECURITY.md#s-17--five-stripe-payment-endpoints-were-public-on-develop)).
+
+- ⭐ The IDs live in `lib/hubspot.js`, not `NEXT_PUBLIC_*`: they are public anyway, and the Dockerfile
+  passes no build args (see trap 9 below).
+- ☠️ **The frame embed script (`js.hsforms.net/forms/embed/<portal>.js`) scans for `.hs-form-frame` once,
+  when it runs.** `HubSpotForm` therefore inserts a fresh `<script>` on every mount and removes it on
+  unmount. Loading it once (e.g. `next/script` in a layout) leaves the form blank after client-side
+  navigation to the page (e.g. the "distributor contact form" link on `/distributors`).
+- `embed: 'legacy'` supports HubSpot's older `hbspt.forms.create` snippet (`/forms/embed/v2.js`);
+  the `.hubspot-form` rules in `app/globals.css` widen its 500 px fieldsets.
+- The "send us a message / call us" fallback shows when the IDs are empty, the script fails to load, or
+  nothing renders within 15 s. ⚠️ It does **not** cover a wrong or unpublished form ID in frame mode: the
+  iframe still loads and shows HubSpot's own error.
+- ⚠️ **Open (review of PR #75):** the old backend route sent `allowUpdatingExistingContact: false`. A
+  HubSpot embedded form normally updates an existing contact on an email match, so an anonymous visitor
+  may overwrite a real contact's name, company and phone. Needs confirming by whoever owns HubSpot.
+- If the commented-out CSP in `nginx.conf` is ever enabled, it must allow `js.hsforms.net` in both
+  `script-src` and `frame-src` (the form iframe is served from there), or every visitor gets the fallback.
+- On a 375 px phone the form is ~260 px wide (card padding + HubSpot's own padding). `InfoPageLayout`
+  was left alone on purpose, since other pages share it.
+- To bring the custom form back: revert website commit `3e2de6e` and set `DISTRIBUTOR_ENQUIRY_ENABLED=true`
+  on the backend ([ENVIRONMENT.md](ENVIRONMENT.md)).
 
 ☠️ **`console.log`/`console.error` in these routes echo the target URL and response fragments** into the
 server log. Fine for diagnosis, but they run in production too.
@@ -267,7 +296,7 @@ it.
 ⚠️ **`distributor-enquiry` is not in the regex** (still true on `ws-690`). It does not 404 only by luck:
 Laravel has the **same path** (`API-032`), so in production the browser's request skips the Next.js
 proxy and hits the backend directly. Harmless today; a change made to the Next.js proxy alone will not
-reach production.
+reach production. Moot once WS-714 merges: the Next.js handler is deleted and nothing calls the path.
 
 ⚠️ `set_real_ip_from 0.0.0.0/0` with `real_ip_header X-Forwarded-For` **trusts a client-supplied
 `X-Forwarded-For` from anywhere**. The file carries its own `# restrict in production` comment, still
@@ -599,7 +628,8 @@ pages and the generated `WEBSITE_ROUTE_INDEX.md` / `FILE_INDEX.md` will not show
    (there). **This site's nginx is now in front of both**, so it is also the first place to look.
 8. ☠️ **A new file under `app/api/` needs a matching name in `nginx.conf`'s regex `location`** or it
    404s in production while working perfectly in dev. Five names are hardcoded there since `ws-690`
-   (`website-contact` added; `distributor-enquiry` is absent and only works because Laravel has the same path).
+   (`website-contact` added; `distributor-enquiry` is absent and only works because Laravel has the same path;
+   WS-714 deletes that handler).
 9. ☠️ **`NEXT_PUBLIC_*` values are frozen at image-build time.** Changing one and redeploying the same
    image does nothing. Only `API_URL` and friends are live at runtime through compose.
 10. ⚠️ **The deployed container listens on `3000`, not `3001`.** `3001` is a dev-only convention that

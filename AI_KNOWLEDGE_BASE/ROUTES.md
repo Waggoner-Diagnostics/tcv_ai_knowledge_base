@@ -46,7 +46,7 @@ list is there. Group them by *why*:
 |---|---|
 | Precedes a token, legitimately | `login`, `register`, `password/forgot`, `password/reset`, `password/verify-setup-token`, `verify-email-token`, `resend-verification-by-token`, `resend_email_verification_link`, `validate-token`, `countries-with-states` |
 | Authenticates by its own emailed/embedded token | `test-invitation/verify-code`, `test-invitation/check-validity`, `test/resume`, `organization/verify-signature` |
-| Unauthenticated site form, by intent | `distributor-enquiry` (`throttle:10,1`, forwards to HubSpot — [SECURITY.md](SECURITY.md#s-17--five-stripe-payment-endpoints-were-public-on-develop)) |
+| Unauthenticated site form, by intent | `distributor-enquiry` (`throttle:10,1`, forwards to HubSpot — [SECURITY.md](SECURITY.md#s-17--five-stripe-payment-endpoints-were-public-on-develop)). 🔁 Off by default (404) since WS-714, backend PR #415 (open); still registered — [MIDDLEWARE.md](MIDDLEWARE.md) |
 | SPA boot gate (`ws-449`, 2026-09-14) | `access-check` — a closure returning `{success: true}`. The global `RestrictIpMiddleware` answers a blocked client with `IP_RESTRICTED` before it runs, so reaching it *is* the answer. ⚠️ No SPA caller on `develop` yet, and its verdict is only as good as `$request->ip()` — see [S-16](SECURITY.md#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert) |
 | Leftover | `reset-password/{token}` (a closure echoing the token back) |
 
