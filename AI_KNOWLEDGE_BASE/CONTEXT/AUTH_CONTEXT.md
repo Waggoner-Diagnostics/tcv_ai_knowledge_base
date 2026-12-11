@@ -113,6 +113,9 @@ Expired sessions in any tier return `401 {error_type: 'session_expired'}`; no ma
   line. See [AUTHORIZATION.md](../AUTHORIZATION.md).
 - ☠️ **`impersonation-token` has neither `*` nor the nine abilities**, so an impersonating super admin
   fails every policy check. Impersonation cannot reach `/tests` or `/organizations` admin endpoints.
+- ⚠️ **The SPA no longer mints `impersonation-token`s** (WS-538, frontend PR #535, 2026-12-10): Login as
+  User is gone and `?impersonateToken=` is ignored. `impersonateUser()` and its route are unchanged and
+  still callable directly. See [FRONTEND.md](../FRONTEND.md#login-as-user-removed-ws-538-merged-2026-12-10-frontend-pr-535).
 
 ---
 

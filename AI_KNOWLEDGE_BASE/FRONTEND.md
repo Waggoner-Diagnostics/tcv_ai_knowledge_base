@@ -86,9 +86,12 @@ Every lazy route uses `lazyWithRetry` (`src/utils/misc.js`), which reloads the p
 `src/apis/AxiosInstance.js` attaches a token in **priority order**:
 
 1. `sessionStorage.impersonateToken`
-2. `?impersonateToken=` query param → stored into sessionStorage, then used
-3. `localStorage.test_invitation_session_token` — only on `/test-invitation/*`, `/organization/*`, `/test/resume/*`
-4. `localStorage.auth.token`, falling back to `localStorage.token`
+2. `localStorage.test_invitation_session_token` — only on `/test-invitation/*`, `/organization/*`, `/test/resume/*`
+3. `localStorage.auth.token`, falling back to `localStorage.token`
+
+⚠️ Since WS-538 (frontend PR #535, 2026-12-10) the `?impersonateToken=` query param is **ignored** — by
+the interceptor and by `AuthInit.js`, whose `isSuperAdminLogin` is now just
+`Boolean(sessionStorage.getItem('impersonateToken'))`. See *Login as User removed* below.
 
 Those same three prefixes define `isPublicRoute()`, which is what stops a 401 from bouncing a patient
 mid-test to `/login`. **Adding a new unauthenticated patient-facing path means adding it here too** —
@@ -667,7 +670,7 @@ download (`3`) privilege.
 ☠️ **On `develop`, Close does nothing.** It calls `window.close()`, which browsers allow only for a tab a
 script opened. Every invitation and organisation flow reaches this page by plain navigation
 (`OrganizationPatient.js`, `Verification.js`, `ResumeTest.js`). The only `window.open`s in the SPA are
-impersonation, report downloads and print. So the call is refused with *"Scripts may close only the
+impersonation (removed by WS-538, 2026-12-10), report downloads and print. So the call is refused with *"Scripts may close only the
 windows that were opened by them."*
 
 ✅ **Fix on frontend `fix/ux-result-close-datefilter` (PR #441, on `develop` since 2026-10-09).** `handleClose` still tries
@@ -1094,17 +1097,52 @@ Renaming that test in the `tests` table un-hides it here *and* changes its diagn
 
 ---
 
+## Login as User removed (WS-538, merged 2026-12-10, frontend PR #535)
+
+Frontend only — **the backend impersonation routes are unchanged** (`POST api/impersonate/{id}`,
+`POST api/stop-impersonate/{id}`, `AuthController::impersonateUser()`), so they still work for any caller
+with a super-admin token. The SPA simply no longer starts a session.
+
+Removed (`e7d21c6`, `0855b23`):
+
+- The **Login as User** action on Users (`pages/users/Users.js`) and Integrated Partners
+  (`pages/Organisation/Organisation.js`), and the `onLoginAsUser` prop + button from
+  `userManagementColumns.js`, `organisationColumns.js`, `adminColumns.js`, `dashboardColumns.js`
+  (`DESKTOP` / `FiMonitor` icon imports dropped with them; `restrictedIpsColumns.js` tidy-up too).
+- `?impersonateToken=` handling: `getQueryParamToken()` and tier 2 of the request interceptor in
+  `apis/AxiosInstance.js`; the URL half of `isSuperAdminLogin` in `pages/AuthInit.js`.
+- `useAdminLogin().loginAsUser`, `getLoginToken`, `isLoading` (`hooks/UseAdminLogin.js`) and the
+  `getImpersonateToken` thunk (`redux/slices/impersonateSlice.js`) — dead once the buttons went, and
+  broken anyway: it still minted a token and opened `/user-panel?impersonateToken=…`, which the popup
+  would ignore and open **as the admin** while looking like it worked.
+
+Kept, deliberately: `stopImpersonate` thunk, `useAdminLogin().closeWindow`/`stopImpersonateSession`,
+`WindowManager`, the `sessionStorage.impersonateToken` interceptor tier, `isSuperAdminLogin` and every
+"hide while impersonating" guard (purchase, logout, expiry popup, impersonate border). They end or
+honour a session that was already open when the deploy landed; with no entry point left they are
+otherwise inert.
+
+- ☠️ **Do not re-add a `?impersonateToken=` reader** to restore the feature: that is exactly the
+  "a link silently switches your tab to another account" hole this ticket closed. If Login as User comes
+  back, hand the token to the popup another way (e.g. `postMessage` to a known origin).
+- ☠️ **The remaining guards are now effectively dead code.** Removing them is a separate cleanup; do not
+  assume `isSuperAdminLogin` can be true in a fresh session when testing.
+- The backend still exposes `api/impersonate/{id}` — removing or locking it down was out of scope
+  (backend follow-up, not done).
+
+---
+
 ## Terminology, Contact page, Admin screen (2026-10-12, merged: frontend PR #445)
 
 UI strings: patient -> Test Taker, Patient ID -> Unique Identifier (optional), Organization -> Integrated Partner,
 Inactive -> Restricted via the shared `StatusBadge` (`misc.js:22`), which **also relabels inactive tests** on the Tests
 list (`testColumns.js:34-36`; `EditTestForm.js:172` still says "Inactive"). `ContactPage.js`: email
 Help@WaggonerDiagnostics.com, phone +1 (949) 396-1694 (no ext); TCV-Website used info@waggonerdiagnostics.com until `ws-690` (TCV-37, 2026-11-26) removed every published address in favour of its own `/contact` form ([WEBSITE.md](WEBSITE.md#contact-us-form--apiwebsite-contact-ws-690--tcv-37-2026-11-26)) — which is **not** this `ContactPage.js` and does not go through HubSpot.
-`Admin.js` stops passing `onLoginAsUser` (the column renders Log-in-as only when passed, `userManagementColumns.js:125-135`).
+`Admin.js` stops passing `onLoginAsUser` (the column renders Log-in-as only when passed, `userManagementColumns.js:125-135`). ⚠️ Superseded by WS-538 (2026-12-10): Log in as User is gone from **every** screen and `onLoginAsUser` no longer exists.
 ☠️ Manage Credits was deleted from the shared `userManagementColumns.js` itself, so the customer `Users.js` page lost it
 too; `Users.js:142-145` `handleAddCredits` is dead ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md)). `organisationColumns.js`
-keeps Manage Credits for orgs. With `onLoginAsUser` passed, a row renders two `um-action-divider`s back to back
-(`:133`, `:139`) — cosmetic leftover. `OrganisationModal.js` no longer has `run_test_on_subdomain` (removed from
+keeps Manage Credits for orgs. ~~With `onLoginAsUser` passed, a row renders two `um-action-divider`s back to back
+(`:133`, `:139`) — cosmetic leftover.~~ Moot since WS-538 removed the button. `OrganisationModal.js` no longer has `run_test_on_subdomain` (removed from
 `initialForm`, the `Organisation.js` payload, `organisationUtils.js` and `validations.js`), and the "Run Test On
 Subdomain" option checkbox is hidden via `HIDDEN_OPTION_NAMES` (`OrganisationModal.js:31`). Route paths unchanged.
 

@@ -48,7 +48,7 @@ route is physically nested inside, resolved the way Laravel resolves it.
 | `API-035` | GET|HEAD | `api/dropdown/organization-settings-options` | DropdownValuesController@activeOrgSettingsOptions | `auth:sanctum` | — |
 | `API-036` | GET|HEAD | `api/dropdown/organization-types` | DropdownValuesController@activeOrganizationTypes | `auth:sanctum` | — |
 | `API-037` | GET|HEAD | `api/dropdown/privileges` | DropdownValuesController@activePrivileges | `auth:sanctum` | — |
-| `API-038` | POST | `api/impersonate/{id}` | AuthController@impersonateUser | `auth:sanctum` | — |
+| `API-038` | POST | `api/impersonate/{id}` | AuthController@impersonateUser | `auth:sanctum` | — (no SPA caller since WS-538, 2026-12-10) |
 | `API-039` | POST | `api/login` | AuthController@login | `throttle:login` | — |
 | `API-040` | POST | `api/logout` | AuthController@logout | `auth:sanctum` | — |
 | `API-041` | POST | `api/organization/patient/default` | OrganizationPatientController@storeDefaultPatient | `FlexibleAuthMiddleware` · `LmsSessionStatusMiddleware:launched,identity_resolved` | — |

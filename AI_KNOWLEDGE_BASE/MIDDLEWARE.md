@@ -74,7 +74,8 @@ return blockedOrFinishTest($request, $next, $user, RESTRICTED);
   token back as "Already logged in" (200), so exempting it let a restricted user straight back in.
 - **"Login as" (impersonation) tokens** stand or fall with the Super Admin who minted them, not with the
   target: allowed on a restricted target (support needs it), refused once that admin is restricted.
-  `User::booted()` also deletes them when the admin is restricted.
+  `User::booted()` also deletes them when the admin is restricted. (Since WS-538, 2026-12-10, the SPA no
+  longer creates these tokens; the check stays for any that still exist or are minted via the API.)
 - Cost: none for anonymous requests; for a Sanctum token, the `sanctum` guard lookup it triggers is the one
   `auth:sanctum` would make anyway. Impersonation tokens add one `users` lookup. ⚠️ Since branch `fix/account-deleted-popup` a
   bearer the guard **cannot** resolve — a test-session / LMS / org-patient token, or an unknown one — costs one

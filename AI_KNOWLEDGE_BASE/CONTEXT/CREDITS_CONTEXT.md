@@ -512,7 +512,7 @@ lengthening `POLL_INTERVAL_MS` only trades freshness away.
 `Credits::ensureUnlimitedForSuperAdmin()` grants an `is_unlimited_credit` row; called from
 `UserController::store` and `SuperAdminSeeder`; migration `2026_10_12_000001_backfill_unlimited_credits_for_super_admins.php`
 backfills existing Super Admins. Known gap: `DELETE api/credits/{id}` can still revoke it. (The earlier gap "promotion via `UserController::update` does not grant it" is **closed**, see below.) SPA: "Log in as user" removed from the `Admin.js` screen (`userManagementColumns.js` renders it
-only if `onLoginAsUser` is passed). ☠️ **Manage Credits was deleted from the shared `userManagementColumns.js`
+only if `onLoginAsUser` is passed; since WS-538, 2026-12-10, it is gone from every screen — [FRONTEND.md](../FRONTEND.md#login-as-user-removed-ws-538-merged-2026-12-10-frontend-pr-535)). ☠️ **Manage Credits was deleted from the shared `userManagementColumns.js`
 itself**, so it is gone from **both** `Admin.js` and the customer `Users.js` page. `Users.js:142-145`
 `handleAddCredits` (CUSTOMER → `/add-credits`) is still passed at `:160` but nothing reads it — dead code, and
 customers have no Manage Credits entry from the Users list (`Organisation.js` → `organisationColumns.js` still
