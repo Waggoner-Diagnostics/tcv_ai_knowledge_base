@@ -836,7 +836,7 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
 |---|---|---|
 | Auth | `app/Http/Middleware/VerifyWlpApiKey.php` | Shared secret in header **`X-WLP-Api-Key`**, compared with `hash_equals` against `config('services.wlp.api_key')`. Key unset → **503** `api.wlp_not_configured` (fails closed). Missing/wrong key → **401** `api.wlp_invalid_api_key`, logged with the IP. Legacy had **no auth at all** |
 | Validation | `app/Http/Requests/WlpAddCreditsRequest.php` | Legacy field names kept: `email` (required, `email:rfc` — no DNS check, deliberately), `add_credits` (required int **1–100000**, `MAX_CREDITS`), optional `first_name`, `last_name`, `address`, `city`, `province`, `country`, `zip`. `email` is trimmed and lowercased in `prepareForValidation()`. 422 is the standard validation JSON |
-| Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). Any other error → 500 `api.error` (logged without the email) |
+| Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). Any other error → 500 `api.error`, logged as exception class, code, `file:line` and `credits` only. There is no `getMessage()` and no exception object, because a `QueryException` message carries the SQL bindings: the buyer's email, name and address (WS-719) |
 | Logic | `app/Services/WlpCreditService.php::grant()` | See below |
 | Config | `config/services.php` `wlp.api_key` (`WLP_API_KEY`), `wlp.discount_code` (`WLP_DISCOUNT_CODE`, default `EYELOVEMYCHILD`) | `HttpStatus::SERVICE_UNAVAILABLE = 503` was added for the middleware |
 
@@ -853,6 +853,10 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
    - `credited_by` is null (system action). `price_per_credit` / `total_price` are 0, since WLP sends no price.
    - **Exactly `add_credits`.** Legacy added **one extra free credit** to every purchase; that is deliberately dropped.
    - `SOURCE_PURCHASE` means an admin can't delete it as a manual grant.
+   - **An account that already holds Unlimited still gets the grant** (WS-719). WLP has already taken payment, so it
+     can't be refused the way the routed purchase handlers refuse (ws-480). It is flagged instead: a `Log::warning`
+     ("WLP purchase added to an account that holds Unlimited credits", with `user_id` and `credits`) and an audit
+     detail `Note: Account holds Unlimited`. The email's balance still reads "Unlimited credit(s)".
 4. **Links the discount code** (`linkDiscountCode()`): adds the user to the `WLP_DISCOUNT_CODE` allowlist (`discount_code_users`).
    - Only when the code exists **and already has allowlisted users**. Attaching one user to an open code would restrict it to that user ([DISCOUNT_CONTEXT](DISCOUNT_CONTEXT.md) allowlist flip).
    - A missing or open code is skipped with a warning; the credits still land.
@@ -889,7 +893,7 @@ Two new editable `email_template` rows. A Super Admin edits them under Settings 
 
 Both rows have a **null actor** (system action):
 - **`New User is registered`** (`accountEventKey(CUSTOMER, 'created')`): written for a new account, with details Name, Email, Source `WLP`.
-- **`Credits assigned to user account`** (`creditEventKey(usertype, 'assigned')`): written for every purchase, with details Type `Fixed`, Credits, Source `WLP purchase`, Added Date, Expiry Date (blank on release).
+- **`Credits assigned to user account`** (`creditEventKey(usertype, 'assigned')`): written for every purchase, with details Type `Fixed`, Credits, Source `WLP purchase`, Added Date, Expiry Date (blank on release), plus `Note: Account holds Unlimited` when the account already held Unlimited.
 
 ### Deploy (WS-719)
 
@@ -910,10 +914,13 @@ Both rows have a **null actor** (system action):
 3. **The shared secret is static.** There is no HMAC over the body and no timestamp, so a leaked key works until rotated. See [SECURITY S-25](../SECURITY.md#s-25--wlp-webhook-is-guarded-by-a-static-shared-secret-with-no-replay-protection).
 4. **The 409 is "busy", not "failed".** A second call for the same address within 10 s of the first gets 409 with nothing written. WLP must retry it.
 5. **Validation is all-or-nothing.** A payload over the length limits (e.g. `zip` > 20) is rejected 422 and no credits are added, so WLP has to fix and resend.
+6. **A purchase on an Unlimited account can be absorbed.** Under `CREDITS_BALANCE_SOURCE=legacy` (the default), once
+   the Unlimited grant lapses, all-time consumption can swallow the new grant (this file's main trap 10, not this list). The grant is flagged, not
+   refused; search the logs for "holds Unlimited" or the audit for `Note: Account holds Unlimited`.
 
 ### Tests (WS-719)
 
-`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 19 tests:
+`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 23 tests:
 - API key 401 and 503.
 - A new account gets exactly the credits bought, with `SOURCE_PURCHASE`, the coupon link, the WLP email (not `ResetPasswordNotification`) and both audit titles.
 - Welcome and credits-added email content: balance, coupon and links.
@@ -926,6 +933,9 @@ Both rows have a **null actor** (system action):
 - An unmapped country is kept as text.
 - A minimal payload is accepted.
 - Invalid payloads are rejected (data provider).
+- A purchase on an Unlimited account is granted but flagged (warning and audit `Note`); a normal account gets no `Note`.
+- While the per-email lock is held, the call gets 409 and nothing is written (`Sleep::fake(syncWithCarbon: true)` keeps the 10 s wait instant).
+- An unexpected failure is logged without the buyer's email or name.
 
 `tests/Feature/Settings/SystemEmailTemplateTest.php` also expects the two new dropdown keys.
 

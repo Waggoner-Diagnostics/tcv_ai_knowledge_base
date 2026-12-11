@@ -901,6 +901,8 @@ keys, so `AuditEventCatalogTest` counts are unchanged.
   Email, Source `WLP`.
 - `creditEventKey(usertype, 'assigned')` ("Credits assigned to user account"), for every purchase. Details: Type `Fixed`,
   Credits, Source `WLP purchase`, Added Date, Expiry Date (blank on `release/1.2.0`, which has no purchase expiry).
+  Plus `Note: Account holds Unlimited` when the account already held Unlimited; the grant is flagged, not refused
+  (WS-719, [CREDITS_CONTEXT](../CONTEXT/CREDITS_CONTEXT.md) WS-719 trap 6).
 
 Both are written after the transaction commits. An audit failure never undoes the credits
 ([CREDITS_CONTEXT](../CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged)).
