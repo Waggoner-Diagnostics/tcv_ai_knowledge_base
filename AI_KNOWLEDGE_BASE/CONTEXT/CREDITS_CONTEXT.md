@@ -830,7 +830,12 @@ calls TCV server-to-server. TCV then finds or creates the buyer's account and ad
 ### Endpoint (WS-719)
 
 `POST api/webhook/wlp/add-credits-by-email`. It is in the **public** part of `routes/api.php` (outside `auth:sanctum`),
-with middleware `throttle:60,1` and `VerifyWlpApiKey`.
+with middleware `throttle:wlp-webhook` and `VerifyWlpApiKey`.
+- `wlp-webhook` is a named limiter: 60/min (`AppServiceProvider::WLP_WEBHOOK_PER_MINUTE`), keyed by `$request->ip()`, with the
+  shared 429 response and `Retry-After` header (WS-719). It replaced a bare `throttle:60,1`, which returned **500** instead of 429
+  for a JSON request (trap 8).
+- A second WLP route, `check-purchase-eligibility`, is called **before** payment. See
+  [Pre-payment eligibility check](#pre-payment-eligibility-check-ws-719).
 
 | Piece | File | Notes |
 |---|---|---|
@@ -838,6 +843,7 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
 | Validation | `app/Http/Requests/WlpAddCreditsRequest.php` | Legacy field names kept: `email` (required, `email:rfc` — no DNS check, deliberately), `add_credits` (required int **1–100000**, `MAX_CREDITS`), optional `first_name`, `last_name`, `address`, `city`, `province`, `country`, `zip`. `email` is trimmed and lowercased in `prepareForValidation()`. 422 is the standard validation JSON |
 | Controller | `app/Http/Controllers/WlpWebhookController.php::addCreditsByEmail()` | **201** new account / **200** existing, message `api.wlp_credits_added`, `data: {user_id, email, user_created, credits_added, discount_code_linked}`. `LockTimeoutException` → **409** `api.wlp_request_in_progress` (nothing written, safe to retry). `WlpAccountNotEligibleException` → **422** with `error_code` `WLP_ACCOUNT_DELETED` / `WLP_ACCOUNT_RESTRICTED` / `WLP_ACCOUNT_NOT_ELIGIBLE` (nothing written, **not** retryable; see the refusals below), logged as a warning with `user_id`, `account_status` and `credits` where known (WS-719). Any other error → 500 `api.error`, logged as exception class, code, `file:line` and `credits` only. There is no `getMessage()` and no exception object, because a `QueryException` message carries the SQL bindings: the buyer's email, name and address (WS-719) |
 | Logic | `app/Services/WlpCreditService.php::grant()` | See below |
+| Account rule | `app/Services/WlpPurchaseEligibilityService.php` | `assertCanBuy()` (webhook) and `check()` (pre-payment check): one rule for both routes, so they can't disagree (WS-719) |
 | Config | `config/services.php` `wlp.api_key` (`WLP_API_KEY`), `wlp.discount_code` (`WLP_DISCOUNT_CODE`, default `EYELOVEMYCHILD`) | `HttpStatus::SERVICE_UNAVAILABLE = 503` was added for the middleware |
 
 ### What `WlpCreditService::grant()` does (WS-719)
@@ -845,7 +851,9 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
 1. **Serialises per email**: `Cache::lock('wlp-credits:'.sha256(email), 30)->block(10)` plus one `DB::transaction`.
    This is needed because `users.email` is **not unique** (dropped 2026-09-07). Without it, two concurrent calls create two accounts.
 2. **Finds the account** with `User::primaryForEmail()`, then **refuses an account that can't buy**
-   (`assertAccountCanBuy()`, WS-719). It throws `WlpAccountNotEligibleException` before anything is written: no
+   (`WlpPurchaseEligibilityService::assertCanBuy()`, WS-719; it was `WlpCreditService::assertAccountCanBuy()` until the
+   pre-payment check needed the same rule). It runs inside the lock and transaction even when WLP has already checked,
+   because the account can change between the check and the payment. It throws `WlpAccountNotEligibleException` before anything is written: no
    account, no credits, no allowlist link, no email. The controller answers **422**:
 
    | Case | `error_code` | Message key | Log warning |
@@ -858,7 +866,8 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
      - Deleted: "The account for this email address has been deleted. Your credit purchase could not be completed. Please contact TestingColorVision support."
      - Restricted: "The account for this email address is restricted. Your credit purchase could not be completed. Please contact TestingColorVision support."
      - Super Admin: "This email address belongs to a Super Admin account. Your credit purchase could not be completed. Please contact TestingColorVision support."
-   - All three are sent **after** WLP has charged the buyer (WLP calls TCV after the sale), so each refusal needs a refund on the WLP side.
+   - All three are sent **after** WLP has charged the buyer (WLP calls TCV after the sale), so each refusal needs a refund
+     on the WLP side. The [pre-payment check](#pre-payment-eligibility-check-ws-719) exists to make these rare.
    - ⚠️ The Super Admin message tells WLP that the address belongs to an admin. Only callers holding the API key see it.
    - **Organisation** accounts are credited like customers.
    - A **deleted Super Admin** gives its address up, so a new customer account is still created.
@@ -882,6 +891,35 @@ with middleware `throttle:60,1` and `VerifyWlpApiKey`.
    - A missing or open code is skipped with a warning; the credits still land.
    - Prod check 2026-12-08: legacy code id 6 = new id 5 `EYELOVEMYCHILD`, active, 205 allowlisted users.
 5. **After commit**, emails the buyer and writes the audit rows. A mail failure is logged and swallowed; the credits stand.
+
+### Pre-payment eligibility check (WS-719)
+
+WLP calls this **before** the buyer can use "Proceed to payment", so an address the webhook would refuse is stopped
+before anyone is charged. It is WS-719 Part 2, in the same ticket and branch as the webhook.
+
+`POST api/webhook/wlp/check-purchase-eligibility`: public, middleware `throttle:wlp-eligibility` then `VerifyWlpApiKey`
+(same `X-WLP-Api-Key`, no new env variable).
+
+| Piece | File | Notes |
+|---|---|---|
+| Validation | `app/Http/Requests/WlpCheckEligibilityRequest.php` | `email` only. Trimmed, lowercased and validated exactly like `WlpAddCreditsRequest`, so both routes look up the same address |
+| Controller | `WlpWebhookController::checkPurchaseEligibility()` | Calls `WlpPurchaseEligibilityService::check()`. **Writes nothing**: no user, credits, allowlist row, email or audit row |
+| Rule | `WlpPurchaseEligibilityService::check()` | Returns `null` (eligible) or the `WlpAccountNotEligibleException` **without throwing it** |
+| Rate limit | `AppServiceProvider` `wlp-eligibility` | `WLP_ELIGIBILITY_PER_MINUTE = 300`, keyed by `$request->ip()`, shared 429 + `Retry-After`. 300 is a **starting figure** until WLP gives its peak checkouts per minute (2–3 checks per checkout). Runs before the key check, so bad-key floods are limited too. Separate bucket from `wlp-webhook` |
+
+Responses:
+- **Eligible** → 200 `{success: true, message: "Eligibility checked.", data: {eligible: true}}`. The same answer for "no
+  account yet" and "active account", so it doesn't reveal whether an account exists.
+- **Not eligible** → 200 `data: {eligible: false, error_code, message}`, with the same `error_code` and message the
+  webhook's 422 carries (table in step 2 above).
+- Missing or wrong key → 401. Key not configured → 503. Invalid email → 422 with `errors`. Over the limit → 429.
+- Nothing else is returned: no name, user id, usertype or balance.
+- A refusal is logged as `WLP eligibility check: not eligible.` with `reason`, `user_id` and `account_status` where
+  known. Never the email. Eligible answers are not logged.
+
+WLP's side (their own work): check on email entry or change, keep "Proceed to payment" disabled until eligible, check
+again server-side when the button is clicked, call from WLP's server only (never the browser, the key must not leak),
+and still handle the webhook's 422 with a refund.
 
 ### Credit expiry and WLP (WS-719 × WS-670)
 
@@ -940,10 +978,18 @@ Both rows have a **null actor** (system action):
 7. **A 422 refusal means WLP has charged a buyer who got nothing.** WLP must not retry it. The buyer needs support
    (reactivate or restore the account, or refund), so search the logs for "WLP purchase refused". Treat a 422 with an
    `error_code` as an account refusal, and a 422 with `errors` as a payload fault.
+8. **A bare `throttle:N,M` answers 500, not 429, to a JSON request.** It throws `ThrottleRequestsException`, which
+   `App\Exceptions\Handler` doesn't pass through, so it falls into the generic 500. Only a **named** limiter with a
+   `->response()` callback throws `HttpResponseException`, which the handler returns as-is. That is why both WLP routes
+   use named limiters (WS-719). For the webhook a 429 is safe to retry after `Retry-After`: it is rejected before
+   anything runs.
+9. **The pre-payment check is advice; the webhook decides.** An account can be deleted or restricted between WLP's check
+   and the payment, so the webhook keeps its own check and WLP must still refund a 422. Change the rule only in
+   `WlpPurchaseEligibilityService`, never in one route; the test file proves the two routes agree.
 
 ### Tests (WS-719)
 
-`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 29 tests:
+`tests/Feature/Wlp/WlpAddCreditsWebhookTest.php` has 30 tests (counting data-provider cases):
 - API key 401 and 503.
 - A new account gets exactly the credits bought, with `SOURCE_PURCHASE`, the coupon link, the WLP email (not `ResetPasswordNotification`) and both audit titles.
 - Welcome and credits-added email content: balance, coupon and links.
@@ -961,6 +1007,16 @@ Both rows have a **null actor** (system action):
 - An unexpected failure is logged without the buyer's email or name.
 - Refusals: a deleted customer or organisation; inactive and suspended accounts; a Super Admin. Each returns 422 with its `error_code`, and the test checks that no credits, allowlist link or email were written.
 - Still credited: an address held only by a deleted Super Admin (gets a new account), an active account that shares its address with a restricted one, and an Organisation.
+- Over the rate limit: the 61st call in a minute gets 429 with `Retry-After`, and nothing is written.
+
+`tests/Feature/Wlp/WlpPurchaseEligibilityTest.php` has 37 tests (counting data-provider cases), for the pre-payment check:
+- Eligible: new address, active customer, active organisation, an address held only by a deleted Super Admin, and an
+  active account sharing its address with a restricted one. `data` is exactly `{eligible: true}`.
+- Not eligible: deleted customer or organisation, inactive, suspended, Super Admin, and a restricted Super Admin
+  (`WLP_ACCOUNT_NOT_ELIGIBLE`). `data` is exactly `{eligible, error_code, message}`.
+- Every case above is also sent to the webhook, which credits or refuses it with the same `error_code`.
+- Writes nothing; a refusal is logged without the email; 401, 503 and 422 (invalid email).
+- Rate limit: call 301 gets 429 with `Retry-After`, and the webhook's bucket is unaffected.
 
 `tests/Feature/Settings/SystemEmailTemplateTest.php` also expects the two new dropdown keys.
 

@@ -928,7 +928,8 @@ gate (closing [S-19](#s-19--delete-apicreditsid-let-any-authenticated-user-mutat
 **Severity: low** (by design; **WS-719**, hotfix on `release/1.2.0`, branch `ws-719`, not merged).
 
 `POST api/webhook/wlp/add-credits-by-email` is public. Its only gate is `VerifyWlpApiKey`: the `X-WLP-Api-Key` header,
-compared in constant time (`hash_equals`), plus `throttle:60,1`.
+compared in constant time (`hash_equals`), plus the named limiter `wlp-webhook` (60/min per IP; it was a bare
+`throttle:60,1`, which answered 500 instead of 429).
 - **Better than before:** the legacy endpoint it replaces had **no authentication**, so anyone with the URL could grant
   credits to any address. The new gate fails **closed**: with `WLP_API_KEY` unset every call is a 503.
 - **What's left:** the key is static. There is no body HMAC, no timestamp and no order id, so a leaked key mints credits
@@ -938,6 +939,14 @@ compared in constant time (`hash_equals`), plus `throttle:60,1`.
   screenshot or chat. Every grant is audited with a null actor
   and Source `WLP purchase`.
 - **Hardening, if WLP can change:** sign the body (HMAC + timestamp) and send an `order_id` stored under a unique key.
+- **Pre-payment check (WS-719 Part 2):** `POST api/webhook/wlp/check-purchase-eligibility`, same key, writes nothing.
+  - ⚠️ It tells a key holder whether an address belongs to a **deleted, restricted or Super Admin** account
+    (email enumeration). Accepted because only WLP holds the key. It returns nothing else: no name, user id,
+    usertype or balance, and "no account" and "active account" get the same answer.
+  - The `wlp-eligibility` limiter (300/min per IP, a starting figure) caps enumeration. ☠️ Its key is `$request->ip()`,
+    so under [S-16](#s-16--every-client-shares-one-ip-rate-limits-and-ip-restriction-are-both-inert) a leaked key plus a
+    forged `X-Forwarded-For` can step around the cap. The same forging lets an outsider spend WLP's own bucket on both
+    WLP routes and push WLP into 429s (the bare `throttle:60,1` had the same exposure).
 
 ---
 
@@ -967,7 +976,7 @@ compared in constant time (`hash_equals`), plus `throttle:60,1`.
 | `S-21` | Patient blind indexes are **unsalted md5 under one global key** (`ws-459`, new on `develop` 2026-09-18). Leaks equality without the key; a dump + the key confirms guessed emails/names for every patient at once. ☠️ The former committed default is **burned**. Net gain overall — the PII itself is now encrypted at rest | **medium** | `config/legacy.php` · `LegacyEncrypter:249` · `Patient::BLIND_INDEXES` |
 | `S-22` | ☠️ **(mitigated on `fix/protected-routes-03nov` 2026-11-04, committed, unmerged)** **`UserController` has no authorization at all.** Any signed-in account lists every user, reads any user, and **promotes itself to super admin** with `PUT api/users/{own id}` `usertype: 1` (reproduced 2026-09-23). The profile screen shares the route, so the fix is a `UserPolicy`, not a blanket gate | **critical** | `routes/api.php:171-174` · `UserController` · `UserRequest::authorize()` |
 | `S-24` | ✅ **fixed on `develop`** (WS-670, PR #412, 2026-12-10) — `POST api/credits` (`CreditsAddRequest::authorize()` returned `true`) let any signed-in user grant credits to any `user_id`, **Unlimited included** | ~~critical~~ | `CreditsAddRequest` · `CreditsController::store()` |
-| `S-25` | WLP webhook (**WS-719**, unmerged) — public, gated by a static `X-WLP-Api-Key` (fails closed); no HMAC, no replay or idempotency guard. Legacy had no auth | low | `VerifyWlpApiKey` · `WlpCreditService` |
+| `S-25` | WLP webhook (**WS-719**, unmerged) — public, gated by a static `X-WLP-Api-Key` (fails closed); no HMAC, no replay or idempotency guard. Legacy had no auth. The pre-payment `check-purchase-eligibility` route reveals deleted / restricted / Super Admin status to a key holder, capped by an IP-keyed limiter | low | `VerifyWlpApiKey` · `WlpCreditService` · `WlpPurchaseEligibilityService` |
 | `S-23` | `assignTest` read `test_invitation_id` from request input, forgeable on every tier but TestSession: skips the credit check/charge and stamps another invitation (fixed on `feat/WS-699-existing-test-taker-reuse`, not merged) | **medium** | `TestController::assignTest` · PDF signer lookup |
 
 ---

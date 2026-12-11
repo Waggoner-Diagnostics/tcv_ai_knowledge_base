@@ -27,6 +27,12 @@ or bearer token), `free-order` (5/min per account, `ws-451`) and `patient-export
 since `ws-449` is forgeable by the traced chain
 ([S-16](SECURITY.md#status-2026-09-17--both-backend-halves-shipped-the-frontend-nginx-precondition-did-not)).
 
+**WS-719** (hotfix on `release/1.2.0`, unmerged) adds route middleware `VerifyWlpApiKey` (`X-WLP-Api-Key`, `hash_equals`,
+503 when `WLP_API_KEY` is unset, 401 otherwise) and two more named limiters keyed by `$request->ip()` with the shared 429
+response: `wlp-webhook` (60/min) and `wlp-eligibility` (300/min, a starting figure). The throttle runs **before** the key
+check on both WLP routes. They are named, not a bare `throttle:N,M`, because the bare form answers a JSON request with 500
+rather than 429 ([CREDITS_CONTEXT trap 8](CONTEXT/CREDITS_CONTEXT.md#️-traps-ws-719)).
+
 ---
 
 ## `RestrictIpMiddleware` — global

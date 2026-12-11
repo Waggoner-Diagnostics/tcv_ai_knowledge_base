@@ -320,4 +320,6 @@ either way ([FRONTEND.md](FRONTEND.md#report-date-filters-ws-455)).
 - `SystemEmailDefaults` has two new keys, `wlp_account_created` and `wlp_credits_added`, each seeded by its own migration (`2026_12_09_000001`, `2026_12_10_000001`). Their order in `TestEmailTemplateController::SYSTEM_TEMPLATES` is asserted by `SystemEmailTemplateTest`.
 - `Credits::addCreditsToUser()` purchase rules (WS-670 expiry on `develop`) apply to WLP grants too. The WLP emails and audit read the grant's `expiry_date`, so they need no change when that rule changes.
 - `WLP_API_KEY` is a new compose-allowlist variable (`docker-compose.yml`, `docker-compose-dev.yml`). Without it the endpoint returns 503.
+- `WlpPurchaseEligibilityService` is the one account rule for both WLP routes (the webhook's `assertCanBuy()` and the pre-payment `check()`). Change it there, never in one route, or WLP's check and the webhook disagree and buyers are charged then refused. `WlpPurchaseEligibilityTest` asserts the two agree.
+- The WLP routes use named limiters (`wlp-webhook`, `wlp-eligibility` in `AppServiceProvider`). Replacing one with a bare `throttle:N,M` turns its 429 into a 500 for JSON callers ([CREDITS_CONTEXT trap 8](CONTEXT/CREDITS_CONTEXT.md#️-traps-ws-719)).
 - Indexes not regenerated (branch unmerged).

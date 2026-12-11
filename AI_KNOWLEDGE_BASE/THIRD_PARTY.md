@@ -167,6 +167,9 @@ WLP is another Waggoner application. It sells TestingColorVision credits and cal
 The payload keeps the legacy field names (`email`, `add_credits`, names, address fields), so moving WLP off the old
 CodeIgniter URL needs only the new URL and the header.
 
+Before payment, WLP also calls `POST api/webhook/wlp/check-purchase-eligibility` (same header, body `{email}`) and keeps
+"Proceed to payment" disabled unless `data.eligible` is true (WS-719 Part 2). The webhook still checks again after payment.
+
 ☠️ With no `WLP_API_KEY` the endpoint answers 503 to every call (fails closed). Check that first when "WLP buyers got no
 credits". Full flow in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#wlp-credit-purchases-webhook-ws-719-hotfix-on-release120-branch-ws-719-a052b844-not-merged).
 
