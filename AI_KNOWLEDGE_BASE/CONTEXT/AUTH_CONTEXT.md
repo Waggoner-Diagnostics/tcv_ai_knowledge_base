@@ -217,6 +217,44 @@ verify your email" at login. Verification now changes only through `verifyEmailB
 `tests/Feature/Auth/AccountRestrictionTest.php` pins the restriction parts of the above;
 `tests/Feature/Auth/DeletedAccountSessionTest.php` (14) pins deletion, restore and the finish-test exception.
 
+### Super Admin: reuse a deleted email, restore, protected accounts (2026-12-08, hotfix on `release/1.2.0`: backend #408 / frontend #531, QA'd on UAT)
+
+Before this, deleting a Super Admin left the soft-deleted row holding the email, so re-adding it failed the
+`unique:users,email` rule, and nothing could restore the row. **Scope is Super Admin only** — customers and
+organisations behave exactly as before. `users.email` has **no DB unique index** (migration `2026_09_07_000001`),
+so uniqueness lives entirely in `UserRequest`.
+
+| Piece | Behaviour |
+|---|---|
+| Email rule (`UserRequest`) | `Rule::unique('users','email')->where(fn ($q) => $q->whereNull('deleted_at')->orWhere('usertype', '!=', User::SUPER_ADMIN))->ignore($id)`, applied only when the email changes. Only a **deleted Super Admin** frees its address; a deleted customer / organisation still blocks it (422). |
+| `POST /api/users` | A Super Admin create whose email belongs to a deleted Super Admin returns **409** `error_code: DELETED_ACCOUNT_EXISTS` with a top-level `deleted_account` object (not under `errors`). Resend with `create_new_account: true` (validated nullable boolean) to create a fresh row anyway. |
+| `POST /api/users/{id}/restore` | Transaction + `lockForUpdate` on the exact email, re-reads under the lock, then a case-insensitive "is the email live elsewhere" check. 404 `deleted_account_not_found`, 409 `RESTORE_EMAIL_IN_USE`. Restored account comes back **`inactive`** (Restricted) until a Super Admin sets it Active; audited `account.super_admin_restored` (critical). `User::restored` still wipes its tokens. |
+| `GET /api/users/type/1?status=deleted` | New Deleted tab; `counts.deleted`; every row carries `is_protected`. |
+| Protected accounts | `config/protected_accounts.php` (env `PROTECTED_ACCOUNT_EMAILS`, comma list; default `tj@waggonerdiagnostics.com`, `pooja@dynamisch.co`). `User::isProtectedFromDeletion()` = `isSuperAdmin()` **and** email match. `destroy()` → 403 `ACCOUNT_PROTECTED` (`api.account_protected`); `update()` → 403 `api.account_protected_edit` if email, usertype or account_status would change (a profile edit still passes). |
+
+**Frontend:** `pages/Admin/Admin.js` Deleted tab + `handleRestore` (`apis/restoreUser.js`); `components/NewUserModal.js`
+catches `DELETED_ACCOUNT_EXISTS` and opens `DeletedAccountPrompt` (Create new account / Restore account / Cancel);
+`StatusBadge` renders `deleted`; `services/errorHandler.js` shows the server message for a 403 `ACCOUNT_PROTECTED`
+(any other 403 keeps the generic text). Delete icon is hidden when `is_protected`.
+
+Tests: `tests/Feature/Users/SuperAdminRestoreTest.php`, `ProtectedAccountTest.php`; frontend
+`NewUserModal.deletedAccount.test.js`, `DeletedAccountPrompt.test.js`, `userManagementColumns.test.js`,
+`errorHandler.protected.test.js`. No migration, no seeder (`AuditLogSeeder` is demo data only).
+
+**Traps**
+- ☠️ **Protection is keyed on email, not a column.** A legacy duplicate row sharing a protected address is *not*
+  protected unless it is a Super Admin (that is why `isSuperAdmin()` is in the check). An `is_protected` column
+  is the proper follow-up.
+- **Re-adding a deleted address makes two rows with one email** (the deleted one stays). `User::candidatesForEmail`
+  / `primaryForEmail` rank live before deleted, so login and the set-password link resolve to the live row.
+- **"Create new account" replaces the earlier setup link.** `password_reset_tokens` (broker `setup`, 48 h) holds
+  one token per email and `createToken` deletes the old one, so the *first* email's link shows "Link Expired" once
+  a second account is created for that address — only the newest email works. QA raised this on UAT; the cause is
+  inferred from code and a throwaway repro, not confirmed on UAT. The SPA does not say "a newer link was sent".
+- **Restore discards the New Admin form** the user had typed (the modal closes on success).
+- **Branch state:** the same change was also merged to `develop` (#406 / #529) and is being reverted there
+  (#411 / #534), so `develop` — and anything regenerated from it — will not show it until it is merged back.
+
 ---
 
 ## Password set vs. reset — one endpoint, two brokers
