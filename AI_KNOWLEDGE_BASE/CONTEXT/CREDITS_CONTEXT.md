@@ -57,7 +57,7 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | `coupon_code`, `price_per_credit`, `total_price`, `credited_by` | provenance |
 | `parent_credit_id` | **WS-670.** On a refund (`SOURCE_REVOKED`) or claw-back row: the grant it belongs to, whose expiry it inherits. Null on legacy rows |
 | `amount_paid` / `note` | **WS-670.** Super Admin only — `$hidden` on the model; only `CreditsController::index()/store()` call `makeVisible(Credits::SUPER_ADMIN_FIELDS)`. Null ("-") on grants created before the release. `price_per_credit` / `total_price` stay the list-price figure |
-| ~~`popup_30d_shown_at` / `popup_7d_shown_at`~~ | **WS-670, being dropped** (backend PR #417, frontend PR #539, open 2026-12-14): `2026_12_13_000002` removes them; the popup no longer records anything server-side |
+| ~~`popup_30d_shown_at` / `popup_7d_shown_at`~~ | **WS-670, dropped** (backend PR #417 `47e71dc8`, frontend PR #539 `0dd8929`, merged to `develop` 2026-12-14): `2026_12_13_000002` removes them; the popup no longer records anything server-side |
 
 ### Spend rows (`credit_consume`)
 | Column | Meaning |
@@ -663,7 +663,7 @@ to the WS-670 plan in the workspace's `.claude/plans/credits-expiry-v3-dev-plan.
 - **Manage Credits (Super Admin):** required **Amount Paid** (`$0` allowed, ≤ 2 dp, ≤ 99,999,999.99) and an
   optional **Note** (≤ 500 chars) on each grant. An **expired grant can no longer be deleted** (D13).
 - **"Credit expiry reminder" popup** for clients. As merged on 2026-12-10 it showed once at 30 days and once at
-  7 days before a grant expires; **backend PR #417, frontend PR #539 (open 2026-12-14) change it to once per login** while any grant
+  7 days before a grant expires; **backend PR #417, frontend PR #539 (merged to `develop` 2026-12-14) changed it to once per login** while any grant
   expires within 30 days — see [the popup section](#credits-expiring-soon-popup-pr-5). Reminder **emails are not
   in this release**.
 - Copy: "Note: Credits are valid for **12 months** from the date of purchase." on Test Credits, checkout and the
@@ -743,10 +743,19 @@ credit rows, then:
 
 ### "Credits expiring soon" popup (PR 5)
 
-> **Once per login — backend PR #417, frontend PR #539, opened 2026-12-14 against `develop`** (branches
-> `feat/WS-670-expiry-popup-per-login` / `-fe`). Product decision 2026-12-13, shipped **without** the reminder
-> emails (those stay on `feat/WS-670-credits-expiry-emails` / `-emails-fe`, not approved yet; their popup commits
-> are the same change). Until both PRs merge, `develop` still has the "as merged 2026-12-10" behaviour below.
+> **Once per login — backend PR #417 (squash `47e71dc8`), frontend PR #539 (squash `0dd8929`), merged to `develop`
+> 2026-12-14** (from branches `feat/WS-670-expiry-popup-per-login` / `-fe`). Product decision 2026-12-13, shipped
+> **without** the reminder emails. Those stay on `feat/WS-670-credits-expiry-emails` / `-emails-fe` (not approved
+> yet), which had `develop` merged back in on 2026-12-14 (backend `e5bc8c07`, frontend `a6708a2`) taking `develop`'s
+> popup code wherever it conflicted:
+> - the popup **intro copy** is now `develop`'s ("Some of your credits are due to expire soon…"), replacing the
+>   email branch's "Just a heads-up: the credits below have an expiry date coming up…" / "…or contact us to discuss
+>   your plan." (plan P3). If product wants the heads-up wording, change it on `develop` too, or every merge back
+>   re-conflicts;
+> - `2026_12_13_000002` is `develop`'s per-column version;
+> - `Credits.php` keeps the email-only code (`expiryWindow($channel)`, `reminder_*` casts,
+>   `markExpiryReminderSent()`, `recordExpiryReminderFailure()`), which `develop` does not have. On the email
+>   branch the popup reads `expiryWindow(EXPIRY_CHANNEL_POPUP)`; on `develop` it is still `expiryPopupWindow()`.
 >
 > - **API:** `expiring_soon` lists **every** qualifying grant on **every** read. No server-side "seen" state:
 >   `POST api/user/credits/expiry-popup/seen`, `UserController::markCreditsExpiryPopupSeen()`,
@@ -770,7 +779,8 @@ credit rows, then:
 > - Tests: `CreditExpiryPopupTest` (`test_old_seen_endpoint_is_gone` asserts at the **router**, not via a 404, for
 >   the 500 reason above), `CreditsExpiryPopup.test.js`, `creditsPopup.test.js`, `userCreditSlice.test.js`.
 >
-> As merged 2026-12-10:
+> As merged 2026-12-10 (**superseded** by the above on 2026-12-14; kept for history — the Dismiss route, stamps and
+> once-per-window rule below no longer exist):
 - **API:** `GET api/user/credits` adds `expiring_soon` — `Credits::expiringSoonFor($user)`; **`[]` for Super
   Admins and for impersonation tokens** (`User::isImpersonated()`, new: token ability `impersonated-by:*`).
   Item shape: `{credit_id, kind: purchase|manual|unlimited, credits_unused (null for Unlimited), added_at,

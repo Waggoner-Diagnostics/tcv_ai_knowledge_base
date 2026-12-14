@@ -159,14 +159,18 @@ it belongs to — as with `ws-343` / `ws-website-343`.
 
 ### What the 2026-12-14 update changed — WS-670 expiry popup once per login (prose only)
 
-backend PR #417, frontend PR #539, both **open** against `develop` (popup-only extract of the WS-670 email branches, shipped without the
+backend PR #417 (`47e71dc8`), frontend PR #539 (`0dd8929`), both **merged to `develop` 2026-12-14** (popup-only extract of the WS-670 email branches, shipped without the
 reminder emails). The popup shows once per login while any grant expires within 30 days; the server-side "seen"
 route, methods and `credits.popup_*_shown_at` columns are removed; copy is "Credit expiry reminder" / "Some of your
 credits are due to expire soon…" / **Dismiss**; Buy Credits is hidden while Unlimited is live.
 - ⭐ [CREDITS_CONTEXT — popup](CONTEXT/CREDITS_CONTEXT.md#credits-expiring-soon-popup-pr-5): new behaviour, the
   drop migration `2026_12_13_000002`, deploy-together warning.
 - Also: [DATABASE](DATABASE.md), [FRONTEND](FRONTEND.md#credits-expiry-ui-ws-670-merged-2026-12-10).
-  ⚠️ `INDEXES/` not regenerated (`INDEXES` still list the removed route until they are).
+  ⚠️ `INDEXES/` not regenerated. (They never listed the seen route — see the 2026-12-10 note — so they are not
+  wrong about it.)
+- **Later 2026-12-14:** both PRs merged; `develop` merged back into the WS-670 email branches (backend `e5bc8c07`,
+  frontend `a6708a2`), taking `develop`'s popup code on conflict — so the popup intro copy there is now
+  `develop`'s, not the plan's "Just a heads-up…" wording. See [CREDITS_CONTEXT — popup](CONTEXT/CREDITS_CONTEXT.md#credits-expiring-soon-popup-pr-5).
 
 ### What the 2026-12-10 update changed — WS-670 credits expiry (prose only)
 

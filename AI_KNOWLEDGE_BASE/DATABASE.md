@@ -193,7 +193,7 @@ recreates them. **Only `discount_code_users` is live.**
   `test_invitations.credit_id` (FK → `credits`, null on delete) + `expired_at` (`2026_12_08_000001` — ⚠️ the FK add
   can lock a large `test_invitations` on MySQL); `credits.amount_paid` `decimal(10,2)` + `note` `text`, both
   `$hidden` (`2026_12_08_000002`); `credits.popup_30d_shown_at` / `popup_7d_shown_at` (`2026_12_08_000003` — **dropped again by
-  `2026_12_13_000002`** in backend PR #417, frontend PR #539, open 2026-12-14: the popup is now once per login, tracked by the SPA). Roll back
+  `2026_12_13_000002`** in backend PR #417, frontend PR #539, merged to `develop` 2026-12-14: the popup is now once per login, tracked by the SPA). Roll back
   with the `CREDITS_BALANCE_SOURCE` flag, **not** these migrations ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)).
 - `Schema::defaultStringLength(191)` is set in `AppServiceProvider::boot()` — a legacy MySQL index-length
   workaround. A `string` column is 191 chars unless you say otherwise.
