@@ -109,7 +109,7 @@ sends neither. Neither field is stored or audited. Tests in `ContactFormTest`.
 connect); every other HubSpot caller — `DistributorController`, plain enquiries — keeps Laravel's default timeout. Full
 rules: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#get-test-credits-popup--the-enterprise-enquiry-ws-698-2026-12-02-merged-backend-pr-397-frontend-prs-519520).
 
-🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): distributor enquiries no longer go through `HubSpotService`.**
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both merged 2026-12-14): distributor enquiries no longer go through `HubSpotService`.**
 The website's `/distributors/signup` embeds HubSpot form `1b6a9eac-7f0e-4bd7-b9fb-f624796ea27d` (portal
 `48248320`, `na1`) and posts straight to HubSpot, and `DistributorController` is switched off by default
 (`DISTRIBUTOR_ENQUIRY_ENABLED`). So the "Distributor Enquiry from …" ticket subject, the empty-property

@@ -78,7 +78,7 @@ POST /api/auth                 → {API_URL}/api/login
 POST /api/register             → {API_URL}/api/register
 GET  /api/countries            → {API_URL}/api/countries-with-states
 POST /api/logout               → {API_URL}/api/logout
-POST /api/distributor-enquiry  → {API_URL}/api/distributor-enquiry   ← added on website-integration, now on develop; deleted by WS-714 (PR #75, open)
+POST /api/distributor-enquiry  → {API_URL}/api/distributor-enquiry   ← added on website-integration, now on develop; deleted by WS-714 (PR #75, merged 2026-12-14)
 ```
 
 They exist to solve **CORS**: the browser only ever talks to the website's own origin, and Next.js
@@ -106,7 +106,7 @@ correctly does **not** copy `/api/register`'s dev-only body echo. It replaced a 
 Nothing is stored on the website side. `components/Header.jsx` gained the Distributors entry in the same
 line of work.
 
-🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): `/distributors/signup` is now an embedded HubSpot form, and this proxy is gone.**
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both merged 2026-12-14): `/distributors/signup` is now an embedded HubSpot form, and this proxy is gone.**
 PR #75 deletes `app/api/distributor-enquiry/route.js` and the custom form in
 `views/DistributorSignupClient.jsx` (fields, validation, country/state lookup). The page keeps its hero,
 breadcrumb and sidebar; its body is `components/HubSpotForm.jsx`, configured by `lib/hubspot.js`
@@ -116,15 +116,46 @@ the old endpoint off ([SECURITY.md](SECURITY.md#s-17--five-stripe-payment-endpoi
 
 - ⭐ The IDs live in `lib/hubspot.js`, not `NEXT_PUBLIC_*`: they are public anyway, and the Dockerfile
   passes no build args (see trap 9 below).
-- ☠️ **The frame embed script (`js.hsforms.net/forms/embed/<portal>.js`) scans for `.hs-form-frame` once,
-  when it runs.** `HubSpotForm` therefore inserts a fresh `<script>` on every mount and removes it on
-  unmount. Loading it once (e.g. `next/script` in a layout) leaves the form blank after client-side
-  navigation to the page (e.g. the "distributor contact form" link on `/distributors`).
+- ☠️ **The frame embed script (`js.hsforms.net/forms/embed/<portal>.js`) runs once per page load, and
+  re-inserting it does nothing.** On a second run it finds its own global `window.__HS__FORMS__EMBED__`,
+  logs *"only needs to be included once on the page"* and exits without rendering. It finds
+  `.hs-form-frame` elements in two ways: a scan of the page on its first run, and a `MutationObserver` on
+  `<body>` that searches **only 5 levels** into each *added* node. A Next.js client-side navigation adds the
+  whole page as one subtree, so a form box rendered by React sits far deeper than 5 levels and is never
+  found.
+  - 🔧 **Fixed by website PR #77** (`WS-714` → `website-integration`, open as of 2026-12-14; commits
+    `15c9e34`, `76cee06`). As merged in PR #75, `HubSpotForm` re-inserted the script on every mount and
+    let React render the `.hs-form-frame` div. So `/distributors` → `/distributors/signup` via a `<Link>`
+    rendered nothing, and after 15 s showed the fallback ("The distributor inquiry form is unavailable
+    right now"). A full page load always worked. The fix:
+    1. React renders an empty container. The effect creates the `.hs-form-frame` div and appends it, so the
+       div *is* the added node, at depth 0 for HubSpot's observer. Unmount removes it.
+    2. The script is inserted once per page load (looked up by `src`). Its outcome is recorded on the tag
+       as `data-state` (`loading` / `loaded` / `error`). A later mount reads that state instead of waiting
+       for events that have already fired. A tag in `error` (usually an ad/tracker blocker) is replaced
+       with a fresh one: a blocker rejects it again at once, so the fallback shows immediately, not after
+       15 s, and a one-off network failure gets a retry.
+    3. `failed` / `loaded` reset **during render** when `embed|region|portalId|formId` changes, not in the
+       effect. While the fallback shows, the container isn't mounted, so an effect-side reset found no
+       container and left "Loading form…" with no timeout. Don't add `failed` to the effect's deps
+       instead: the effect resets it, which loops.
+  - ☠️ Don't "simplify" this back: don't re-insert or remove the script per mount, don't let React render
+    the `.hs-form-frame` div, and don't load the script once with `next/script` while React renders the
+    div. Each of these brings the blank-form bug back.
+  - ✅ Test with client-side navigation away and back, not only a refresh: that is how the bug got past
+    PR #75. To simulate a blocker locally, give the hsforms `<script>` a bogus `integrity` attribute
+    before it is appended. It then fires `error` like a blocked request.
 - `embed: 'legacy'` supports HubSpot's older `hbspt.forms.create` snippet (`/forms/embed/v2.js`);
-  the `.hubspot-form` rules in `app/globals.css` widen its 500 px fieldsets.
+  the `.hubspot-form` rules in `app/globals.css` widen its 500 px fieldsets. When `window.hbspt` already
+  exists (return visit), it calls `create()` directly. It shares the `data-state` script handling.
 - The "send us a message / call us" fallback shows when the IDs are empty, the script fails to load, or
   nothing renders within 15 s. ⚠️ It does **not** cover a wrong or unpublished form ID in frame mode: the
   iframe still loads and shows HubSpot's own error.
+- The form's content (e.g. the Waggoner logo at the top) lives in HubSpot's form editor. The iframe is
+  cross-origin, so site CSS/JS can't hide parts of it. Remove them in HubSpot (Marketing → Forms → edit
+  → Update); no redeploy needed.
+- Test submissions may land in HubSpot's **spam** filter. That is HubSpot's classification, not a site
+  bug: mark them "Not spam" in the form's submissions, and test with realistic data.
 - ⚠️ **Open (review of PR #75):** the old backend route sent `allowUpdatingExistingContact: false`. A
   HubSpot embedded form normally updates an existing contact on an email match, so an anonymous visitor
   may overwrite a real contact's name, company and phone. Needs confirming by whoever owns HubSpot.

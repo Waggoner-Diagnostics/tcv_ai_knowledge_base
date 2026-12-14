@@ -148,7 +148,7 @@ Tickets — so a portal that names it differently needs the var injected, and a 
 property degrades to untagged on its own via the rejection fallback in `HubSpotService`. Both defaults
 use `?:` rather than `env()`'s second argument, so setting either var empty is the same as omitting it.
 
-**`DISTRIBUTOR_ENQUIRY_ENABLED`** (WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open)) → `services.hubspot.distributor_enquiry_enabled`,
+**`DISTRIBUTOR_ENQUIRY_ENABLED`** (WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both merged 2026-12-14)) → `services.hubspot.distributor_enquiry_enabled`,
 default **off**, parsed with `filter_var(…, FILTER_VALIDATE_BOOLEAN)` so an empty value is also off. Off,
 `POST api/distributor-enquiry` answers 404. Listed in `.env.example`, not in compose. ☠️ `entrypoint.sh`
 runs `config:cache` on boot, so turning it on needs a real container env var and a restart, not a `.env`

@@ -759,7 +759,7 @@ record by claiming their email. Nothing persists locally (HubSpot is the system 
 *failed* forward writes an audit row. No action needed; listed here so the count change is not read as
 a regression. Compare `ContactController`, which follows the same pattern.
 
-🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both open): switched off by default.** The route now runs
+🔁 **WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both merged 2026-12-14): switched off by default.** The route now runs
 `EnsureFeatureEnabled` (`feature:services.hubspot.distributor_enquiry_enabled`, env
 `DISTRIBUTOR_ENQUIRY_ENABLED`, default off), which answers 404 before validation and before the throttle
 ([MIDDLEWARE.md](MIDDLEWARE.md)). The controller, FormRequest and audit key are kept so it can be turned
