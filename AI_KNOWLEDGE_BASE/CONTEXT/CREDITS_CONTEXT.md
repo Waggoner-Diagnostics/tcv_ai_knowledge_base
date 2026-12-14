@@ -57,7 +57,7 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | `coupon_code`, `price_per_credit`, `total_price`, `credited_by` | provenance |
 | `parent_credit_id` | **WS-670.** On a refund (`SOURCE_REVOKED`) or claw-back row: the grant it belongs to, whose expiry it inherits. Null on legacy rows |
 | `amount_paid` / `note` | **WS-670.** Super Admin only — `$hidden` on the model; only `CreditsController::index()/store()` call `makeVisible(Credits::SUPER_ADMIN_FIELDS)`. Null ("-") on grants created before the release. `price_per_credit` / `total_price` stay the list-price figure |
-| `popup_30d_shown_at` / `popup_7d_shown_at` | **WS-670.** When the "credits expiring soon" popup was dismissed for this grant, per window |
+| ~~`popup_30d_shown_at` / `popup_7d_shown_at`~~ | **WS-670, being dropped** (backend PR #417, frontend PR #539, open 2026-12-14): `2026_12_13_000002` removes them; the popup no longer records anything server-side |
 
 ### Spend rows (`credit_consume`)
 | Column | Meaning |
@@ -662,8 +662,10 @@ to the WS-670 plan in the workspace's `.claude/plans/credits-expiry-v3-dev-plan.
   expired. Please contact the sender."* — see [INVITATION_CONTEXT](INVITATION_CONTEXT.md#invitations-expire-with-their-credits-ws-670-merged-2026-12-10).
 - **Manage Credits (Super Admin):** required **Amount Paid** (`$0` allowed, ≤ 2 dp, ≤ 99,999,999.99) and an
   optional **Note** (≤ 500 chars) on each grant. An **expired grant can no longer be deleted** (D13).
-- **"Your test credits are expiring soon" popup** for clients, once at 30 days and once at 7 days before a grant
-  expires. Reminder **emails are not in this release**.
+- **"Credit expiry reminder" popup** for clients. As merged on 2026-12-10 it showed once at 30 days and once at
+  7 days before a grant expires; **backend PR #417, frontend PR #539 (open 2026-12-14) change it to once per login** while any grant
+  expires within 30 days — see [the popup section](#credits-expiring-soon-popup-pr-5). Reminder **emails are not
+  in this release**.
 - Copy: "Note: Credits are valid for **12 months** from the date of purchase." on Test Credits, checkout and the
   Get Test Credits popup. Test Credits page shows **Date** and **Expires on** as `MM-DD-YY`
   (`PaymentController::getCreditHistory()` date format `d-m-y` → `m-d-y`).
@@ -740,6 +742,35 @@ credit rows, then:
   (`getAvailableCredits()`), not granted total.
 
 ### "Credits expiring soon" popup (PR 5)
+
+> **Once per login — backend PR #417, frontend PR #539, opened 2026-12-14 against `develop`** (branches
+> `feat/WS-670-expiry-popup-per-login` / `-fe`). Product decision 2026-12-13, shipped **without** the reminder
+> emails (those stay on `feat/WS-670-credits-expiry-emails` / `-emails-fe`, not approved yet; their popup commits
+> are the same change). Until both PRs merge, `develop` still has the "as merged 2026-12-10" behaviour below.
+>
+> - **API:** `expiring_soon` lists **every** qualifying grant on **every** read. No server-side "seen" state:
+>   `POST api/user/credits/expiry-popup/seen`, `UserController::markCreditsExpiryPopupSeen()`,
+>   `Credits::markExpiryPopupSeen()` and `api.credits_expiry_popup_seen` / `_impersonated` are **removed**.
+>   `expiryPopupWindow()` only reports `30` / `7` / `null` (informational — it no longer limits showings).
+>   Super Admin / impersonation still get `[]`.
+> - **Schema:** `2026_12_13_000002_drop_expiry_popup_seen_from_credits_table` drops `popup_30d_shown_at` /
+>   `popup_7d_shown_at`; each column is checked separately, so `up()`/`down()` are idempotent. Run
+>   up→down→up on SQLite and MariaDB 10.4, **not yet on QA MySQL**. `2026_12_08_000003` stays (dev/QA ran it).
+> - **SPA:** shown **once per login**. Dismiss / Buy Credits call `markExpiryPopupDismissed(userId, token)`
+>   (`src/constants/creditsPopup.js`), a `localStorage` flag holding a fingerprint of the login token — the same
+>   pattern as the [Get Test Credits dismissal flag](#dismissal-flag--once-per-login-across-tabs-and-apps-srcconstantscreditspopupjs);
+>   `isExpiryPopupDismissed()` reads it; logout clears it. The `markExpiryPopupSeen` thunk is gone.
+> - **Copy:** title "Credit expiry reminder"; intro "Some of your credits are due to expire soon. Kindly use them
+>   before they expire or buy more credits as needed."; **Close → Dismiss**.
+> - **Live Unlimited** (`userCredits.credits === "unlimited"`): purchases are refused, so **Buy Credits is hidden**,
+>   Dismiss is centred and the intro ends at "…before they expire." (`CREDITS_EXPIRY_POPUP_INTRO_UNLIMITED`).
+> - ⚠️ **Deploy both together.** New backend + old SPA: the old Close calls the removed route (this API answers
+>   unknown routes with **500**, see [ERROR_HANDLING](../ERROR_HANDLING.md)), fails silently, and the popup returns on
+>   every page load. Old backend + new SPA: the popup only appears in the old once-per-window slots.
+> - Tests: `CreditExpiryPopupTest` (`test_old_seen_endpoint_is_gone` asserts at the **router**, not via a 404, for
+>   the 500 reason above), `CreditsExpiryPopup.test.js`, `creditsPopup.test.js`, `userCreditSlice.test.js`.
+>
+> As merged 2026-12-10:
 - **API:** `GET api/user/credits` adds `expiring_soon` — `Credits::expiringSoonFor($user)`; **`[]` for Super
   Admins and for impersonation tokens** (`User::isImpersonated()`, new: token ability `impersonated-by:*`).
   Item shape: `{credit_id, kind: purchase|manual|unlimited, credits_unused (null for Unlimited), added_at,
