@@ -757,6 +757,30 @@ credit rows, then:
 >   `markExpiryReminderSent()`, `recordExpiryReminderFailure()`), which `develop` does not have. On the email
 >   branch the popup reads `expiryWindow(EXPIRY_CHANNEL_POPUP)`; on `develop` it is still `expiryPopupWindow()`.
 >
+> **Email branch, review 3 fixes (backend `6b5f2cba`, 2026-12-14; not on `develop`):**
+> - ☠️ `2026_12_11_000001` (reminder columns) used `->after('popup_7d_shown_at')`. `develop`'s `2026_12_13_000002`
+>   drops that column and dev/QA ran it first, so on MySQL the earlier-dated migration ran after it and failed with
+>   "Unknown column", blocking every later migration. Fixed by dropping `after()`. The tests (SQLite) could not see it
+>   — see [DATABASE](../DATABASE.md) on `->after()`.
+> - `credits:send-expiry-reminders` no longer sends inside the transaction that locks the grant rows. Now:
+>   (1) short transaction: `Credits::markExpiryReminderSent($user, $ids, $at)` locks, stamps `reminder_*_sent_at`
+>   with `$at` (second precision) and **commits**; (2) send with no transaction open; (3) on failure, one short
+>   transaction runs `undoExpiryReminderSent($user, $ids, $at)` (clears only columns equal to `$at`, so an earlier
+>   30-day stamp survives a failed 7-day send) and `recordExpiryReminderFailure()`. `markExpiryReminderSent()` no
+>   longer resets `reminder_failures`; `clearExpiryReminderFailures()` does, after a successful send, so an undone
+>   stamp still counts towards `MAX_REMINDER_ATTEMPTS` (3). Trade-off: a crash between (1) and (2) loses that one
+>   email instead of duplicating it.
+> - The email lists only the lots **this** run stamped (an overlapping run may have emailed the rest).
+> - `SystemEmailTemplateService::render()` fills placeholders in **one `strtr()` pass** (affects every system
+>   template), so a value containing a token — a first name of `{{contact_url}}` — stays literal.
+> - Accepted, not changed: the "Unlimited outlasts the lot" skip in `expiringSoonFor()` also hides that lot from the
+>   **popup** (product approved); an expiring Unlimited grant is still emailed if another Unlimited outlasts it
+>   (only one Unlimited grant can be added from the Super Admin portal); nothing sends reminders until
+>   `backend-scheduler` is on (deployment runbook).
+> - Release notes (`docs/releases/WS-670-credits-expiry.md`): this release's migrations are six —
+>   `2026_12_11_000001`–`000003`, `2026_12_13_000001`, `000003`, `000004`. Roll back with one `migrate:rollback`
+>   (one batch); **never** roll back `2026_12_13_000002`, which belongs to the popup release on `develop`.
+>
 > - **API:** `expiring_soon` lists **every** qualifying grant on **every** read. No server-side "seen" state:
 >   `POST api/user/credits/expiry-popup/seen`, `UserController::markCreditsExpiryPopupSeen()`,
 >   `Credits::markExpiryPopupSeen()` and `api.credits_expiry_popup_seen` / `_impersonated` are **removed**.

@@ -171,6 +171,12 @@ credits are due to expire soon…" / **Dismiss**; Buy Credits is hidden while Un
 - **Later 2026-12-14:** both PRs merged; `develop` merged back into the WS-670 email branches (backend `e5bc8c07`,
   frontend `a6708a2`), taking `develop`'s popup code on conflict — so the popup intro copy there is now
   `develop`'s, not the plan's "Just a heads-up…" wording. See [CREDITS_CONTEXT — popup](CONTEXT/CREDITS_CONTEXT.md#credits-expiring-soon-popup-pr-5).
+- **Email branch review 3 (backend `6b5f2cba`):** a migration `->after()` that would have stopped `migrate` on
+  dev/QA, the reminder send moved out of the row-locking transaction (stamp → commit → send → undo on failure),
+  emails list only lots this run stamped, and `SystemEmailTemplateService::render()` now fills placeholders in one
+  `strtr()` pass. ⭐ [CREDITS_CONTEXT — popup](CONTEXT/CREDITS_CONTEXT.md#credits-expiring-soon-popup-pr-5);
+  new general trap in [DATABASE](DATABASE.md) on `->after()` (SQLite ignores it; migrations run in filename order of
+  the ones not yet run).
 
 ### What the 2026-12-10 update changed — WS-670 credits expiry (prose only)
 

@@ -226,6 +226,13 @@ recreates them. **Only `discount_code_users` is live.**
   `Log::warning` the rows you skip. The widths worth knowing: `test_email_templates.test_email_subject`
   is `VARCHAR(225)`, `user_email_templates.subject` is `VARCHAR(250)` — and `UpdateUserEmailTemplateRequest`
   accepts a subject of exactly 250, so that column has no headroom at all.
+- ☠️ **`->after('column')` is a MySQL-only failure the tests cannot see.** SQLite ignores `after()`, but MySQL
+  rejects an `ALTER … AFTER` naming a missing column ("Unknown column") and every later migration is skipped.
+  Branches make this easy: migrations run in **filename order of the ones not yet run**, so an earlier-dated
+  migration on a feature branch runs *after* `develop`'s later-dated ones on a server that already has them.
+  WS-670's `2026_12_11_000001` used `after('popup_7d_shown_at')`, which `develop`'s `2026_12_13_000002` drops — it
+  would have stopped `migrate` on dev/QA (fixed in backend `6b5f2cba`). Column order never matters to the code:
+  leave `after()` out unless the column it names is created in the same migration or is permanent.
 
 
 ---
