@@ -596,7 +596,7 @@ it would mean ~400 hard-coded `href`s, every `canonical`, and the `pathname === 
 - **Decided not to rebuild** `tcv-pediatric-test-instruction.php`, `test-listing-visitor.php`, `test-instruction.php?type=sample`
   and `sample-test-ques.php` (pediatric pages were removed in TCV-13; the others are test-player screens). They 301 to the nearest page
   (`/test/overview`, `/test/overview`, `/test/instructions`, `/test/examples`) — a guess the SEO owner has not signed off.
-- Old-site content was restored on `/faq` (old Q&As in `views/FaqLegacyEntries.jsx` — since ws-713 they are the first nine entries of `LEARN_FAQS` on `/faqs`), `/about`, `/colorblindness/interesting-links`
+- Old-site content was restored on `/faq` (old Q&As in `views/FaqLegacyEntries.jsx` — since ws-713 they are the first nine entries of `LEARN_FAQS` on `/faqs`), `/about`, `/colorblindness/interesting-links` (⚠️ that restore brought back a dead link and a thank-you that TCV-32 had removed — removed again in [WS-723](#interesting-links-cleanup--ws-723-2026-12-16))
   and `/colorblindness/anomalous-trichromacy`. The other matched pages were **not** diffed against the old site.
 - The Rabin PowerPoint and "Color Blind Essentials" PDF from Interesting Links are now in `public/downloads/`; the old `/includes/fckeditor/.../file/*` URLs 301 to them (45 redirects total).
 - The old site (`compare.testingcolorvision.com`) has a wrong-name certificate plus HSTS: normal Chrome gives no "Proceed" link; use incognito.
@@ -839,3 +839,14 @@ Earlier ws-713 commits on the same branch (2026-12-04):
   itself; the `isWhatIs` special case was removed, `isOverview` stays because the overview hero still uses it).
   Labels: Distributors → "Become a Distributor", About → "About Testing Color Vision", FAQ → "Frequently Asked Questions".
 - `6f27a9a` `/advice` breadcrumb: Home › Helpful Advice (links to `/advice`, i.e. itself) › Common Issues & Solutions.
+
+## Interesting Links cleanup — WS-723 (2026-12-16, [PR #81](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/81))
+
+Branch `WS-723`, cut from and PR'd into `website-integration`. **Pending merge** at the time of writing. Only `views/InterestingLinksClient.jsx` changed:
+- Removed the dead `colorfilter.wickline.org` entry ("Websites to a Colorblind Person").
+- Removed the "thank Ben" paragraph from the "A Nurse's Guide to Assessing Color Blindness" description (it now ends after "...color vision deficiencies.").
+
+History of those two items (so nobody removes them a third time and loses them again):
+- `a5c1d1c` (TCV-32, 2026-11-12) removed both; `6af2c6d` (SEO migration, 2026-11-18, "restore old content") put both back; WS-723 removes them again.
+- ☠️ A "restore old content" pass over this page will reintroduce them. The Maryville URL itself (`nursing.maryville.edu/blog/...`) was changed in `911e8e6` and is unaffected.
+- The per-view `const INFO_LINKS` lists (e.g. in `WhyClient.jsx`) are **not rendered** — the live sidebar is the exported `INFO_LINKS` in `components/ColorblindnessSidebar.jsx` — so the stale `Interesting Links` -> `/distributors` entry in `views/WhyClient.jsx:33` is dead code and was left as is.
