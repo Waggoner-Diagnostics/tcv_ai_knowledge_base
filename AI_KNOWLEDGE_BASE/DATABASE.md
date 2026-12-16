@@ -193,7 +193,7 @@ recreates them. **Only `discount_code_users` is live.**
   `test_invitations.credit_id` (FK → `credits`, null on delete) + `expired_at` (`2026_12_08_000001` — ⚠️ the FK add
   can lock a large `test_invitations` on MySQL); `credits.amount_paid` `decimal(10,2)` + `note` `text`, both
   `$hidden` (`2026_12_08_000002`); `credits.popup_30d_shown_at` / `popup_7d_shown_at` (`2026_12_08_000003` — **dropped again by
-  `2026_12_13_000002`** in backend PR #417, frontend PR #539, open 2026-12-14: the popup is now once per login, tracked by the SPA). Roll back
+  `2026_12_13_000002`** in backend PR #417, frontend PR #539, merged to `develop` 2026-12-14: the popup is now once per login, tracked by the SPA). Roll back
   with the `CREDITS_BALANCE_SOURCE` flag, **not** these migrations ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)).
 - `Schema::defaultStringLength(191)` is set in `AppServiceProvider::boot()` — a legacy MySQL index-length
   workaround. A `string` column is 191 chars unless you say otherwise.
@@ -226,6 +226,13 @@ recreates them. **Only `discount_code_users` is live.**
   `Log::warning` the rows you skip. The widths worth knowing: `test_email_templates.test_email_subject`
   is `VARCHAR(225)`, `user_email_templates.subject` is `VARCHAR(250)` — and `UpdateUserEmailTemplateRequest`
   accepts a subject of exactly 250, so that column has no headroom at all.
+- ☠️ **`->after('column')` is a MySQL-only failure the tests cannot see.** SQLite ignores `after()`, but MySQL
+  rejects an `ALTER … AFTER` naming a missing column ("Unknown column") and every later migration is skipped.
+  Branches make this easy: migrations run in **filename order of the ones not yet run**, so an earlier-dated
+  migration on a feature branch runs *after* `develop`'s later-dated ones on a server that already has them.
+  WS-670's `2026_12_11_000001` used `after('popup_7d_shown_at')`, which `develop`'s `2026_12_13_000002` drops — it
+  would have stopped `migrate` on dev/QA (fixed in backend `6b5f2cba`). Column order never matters to the code:
+  leave `after()` out unless the column it names is created in the same migration or is permanent.
 
 
 ---
