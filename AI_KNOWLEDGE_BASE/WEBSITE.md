@@ -842,7 +842,7 @@ Earlier ws-713 commits on the same branch (2026-12-04):
 
 ## Interesting Links cleanup — WS-723 (2026-12-16, [PR #81](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/81))
 
-Branch `WS-723`, cut from and PR'd into `website-integration`. **Pending merge** at the time of writing. Only `views/InterestingLinksClient.jsx` changed:
+Branch `WS-723`, cut from and PR'd into `website-integration`. **Merged** into `website-integration` 2026-12-16 (`dc5df78`, change commit `6f09720`); not on website `develop`. Only `views/InterestingLinksClient.jsx` changed:
 - Removed the dead `colorfilter.wickline.org` entry ("Websites to a Colorblind Person").
 - Removed the "thank Ben" paragraph from the "A Nurse's Guide to Assessing Color Blindness" description (it now ends after "...color vision deficiencies.").
 

@@ -157,6 +157,11 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-16 sync changed — status corrections (prose only)
+
+- Website PR #81 (WS-723 Interesting Links) is **merged** into `website-integration` (`dc5df78`); still not on website `develop`.
+- Backend `docker-compose.yml` on `develop` now passes `CREDITS_BALANCE_SOURCE` (`e651e393`) and `DISTRIBUTOR_ENQUIRY_ENABLED` (`4f88d339`); [ENVIRONMENT.md](ENVIRONMENT.md) previously said both were missing. No other code change since the last entry; `INDEXES/` not regenerated.
+
 ### What the 2026-12-16 update changed — address / State validation on Profile and website Sign Up (prose only)
 
 Frontend PR #544 (merged to `develop` 2026-12-15, `c832edd`) and website PR #80 (merged to
