@@ -1059,6 +1059,10 @@ Regenerated every run; the current state:
   unstarred before a country is picked, and hide it when the country has none. Register, `NewUserModal`,
   Settings ▸ Profile and (since frontend PR #536, 2026-12-10) Checkout all do this. Checkout used to
   always require it, which blocked Pay for countries with no states ([BILLING_CONTEXT](CONTEXT/BILLING_CONTEXT.md) trap 8).
+  The website Sign Up modal followed on 2026-12-15 (website PR #80, [WEBSITE.md](WEBSITE.md#sign-up-state-optional-for-countries-with-no-states-2026-12-15-pr-80--website-integration)).
+- **Zip rules differ by screen on purpose.** Create-account forms (Register, `NewUserModal`,
+  `OrganisationModal`, website Sign Up) use letters/numbers ≤ 10; Settings ▸ Profile uses the backend's
+  `max:20` only, so stored legacy zips still save ([Profile address validation](#settings--profile-address-validation-merged-2026-12-15-frontend-pr-544)).
 - Prefer `createPaginatedCrudSlice` over `createCrudSlice` for anything paginated.
 - **A server-sorted column's `id` must be a key the endpoint allow-lists**, and a page that fetches into
   local state must drop out-of-date responses. See
@@ -1245,3 +1249,42 @@ Backend contract and rules: [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits
 | Expired invitations | `PatientPage/InvitedPatientsTab.js`, `utils/testActionAvailability.js`, `utils/invitationErrors.js`, `utils/invitationLinkProblem.js` | "Expired" badge, disabled Resend/Revoke with tooltip, "Credits Expired" popup, taker dead end on `INVITATION_CREDITS_EXPIRED` |
 | Manage Credits | `pages/AddCredits.js`, `utils/columns/addCreditsColumns.js`, `utils/validationSchema/validationSchemaAddCredits.js` | Amount Paid (required) + Note (≤ 500, live counter); `formatAmountPaid()`; Delete disabled on expired grants |
 | Copy | `CreditPage.js`, `CheckOutPage/Checkout.js`, `GetCreditsPopup.js` | "Credits are valid for 12 months from the date of purchase."; Expires on shown `MM-DD-YY` |
+
+## Settings ▸ Profile address validation (merged 2026-12-15, frontend PR #544)
+
+Branch `fix/profile-page-address-validation` (`81727ee` → `0eee098` → `c5ecc99`), merged to `develop` as
+`c832edd`. Frontend only, no backend change. Before this PR `validateProfile` checked only name and phone,
+so a cleared Address or Zip reached `PUT /api/profile` and came back as one 422 popup with no field marked.
+
+**Rules now in `utils/validation.js` → `validateProfile(profile, { hasStates })`** (they match backend
+`UpdateProfileRequest.php:35-46` exactly):
+
+| Field | Rule | Message |
+|---|---|---|
+| Address | required (trimmed), ≤ 500 | "Address is required" / "…at most 500 characters" |
+| City | required (trimmed), ≤ 255 | "City is required" / "…at most 255 characters" |
+| Country | required | "Country is required" |
+| State | required **only when** `hasStates` | "State is required" |
+| Zip Code | required (trimmed), ≤ 20, **no format rule** | "Zip code is required" / "…at most 20 characters" |
+
+`ProfilePage.js`: `*` on the labels, inline `.error-text` under each field, changing Country clears
+`state_id` (`handleCountryChange`, as Register does), and State is hidden in place
+(`visibility: hidden`, `aria-hidden`) when the chosen country has no states.
+
+☠️ **Three decisions from review — don't undo them:**
+1. **Validation runs only when `profileForm.hasChanges`.** A tests-only save (Organization test visibility via
+   `bulkUpdateAssignment`) sends no profile request, so it must not be blocked by an incomplete stored address.
+   The first commit ran it on every save and broke that for legacy accounts.
+2. **Zip is `max:20` with no letters/numbers rule — deliberately looser than signup.** Register,
+   `NewUserModal`, `OrganisationModal` and the website `AuthModal` keep letters/numbers ≤ 10, but stored zips
+   from admin-created or older accounts (`12345-6789`, `SW1A 1AA`) are valid to the backend. Using the signup
+   rule here would block those users from saving even a phone change.
+3. **Every address field is checked on each profile save, not only edited ones.** `0eee098` checked edited
+   fields only; `c5ecc99` reverted that, because the whole profile is sent and the backend validates all of it
+   anyway — skipping unedited fields only swapped an inline error for the opaque 422 popup.
+
+Consequence: a user whose stored address is incomplete must complete it before **any** profile save
+(this was already true at the backend; it is now shown inline). Still open (nits, not fixed): values are
+trimmed for validation but sent untrimmed (relies on Laravel `TrimStrings`); a backend 422 is still one
+popup, not mapped to fields (see [Error handling](#error-handling)). Tests: `utils/validation.test.js`
+(pure function only — nothing covers the `ProfilePage` save flow).

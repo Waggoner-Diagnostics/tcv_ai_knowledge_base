@@ -850,3 +850,27 @@ History of those two items (so nobody removes them a third time and loses them a
 - `a5c1d1c` (TCV-32, 2026-11-12) removed both; `6af2c6d` (SEO migration, 2026-11-18, "restore old content") put both back; WS-723 removes them again.
 - ☠️ A "restore old content" pass over this page will reintroduce them. The Maryville URL itself (`nursing.maryville.edu/blog/...`) was changed in `911e8e6` and is unaffected.
 - The per-view `const INFO_LINKS` lists (e.g. in `WhyClient.jsx`) are **not rendered** — the live sidebar is the exported `INFO_LINKS` in `components/ColorblindnessSidebar.jsx` — so the stale `Interesting Links` -> `/distributors` entry in `views/WhyClient.jsx:33` is dead code and was left as is.
+
+---
+
+## Sign Up: State optional for countries with no states (2026-12-15, [PR #80](https://github.com/Waggoner-Diagnostics/TCV-Website/pull/80) → `website-integration`)
+
+Branch `fix/signup-state-optional-no-states-country`, one commit `35e29a7`, `components/AuthModal.jsx`
+(`SignUpForm`) only. Merged into `website-integration` as `fa50b03`; ⚠️ **not on `develop`** as of 2026-12-16.
+
+**The bug:** `validate()` always set "State is required", but for a country with no states (Aruba, Vatican
+City) the State dropdown was empty and disabled — those users could not sign up. The payload also sent
+`state_id: Number('')` = `0`, which would fail `exists:states,id`.
+
+**Now** (`hasStates = states.length > 0`, `noStates = !!form.country_id && !hasStates`):
+- State is required only when `hasStates`.
+- When `noStates`, the State `SelectField` is wrapped in an `invisible` div (layout kept, `aria-hidden`), and an
+  `sr-only` `aria-live` status reads "State is not required for the selected country."
+- Payload: `state_id: hasStates && form.state_id ? Number(form.state_id) : null`.
+- Before a country is picked, State is visible and disabled (unchanged).
+- Other signup rules unchanged — zip stays letters/numbers ≤ 10 (stricter than the backend's `max:20`).
+
+Backend side needs nothing: `POST /api/register` → `AuthController::register(UserRequest)`, and
+`UserRequest.php:88-92` makes `state_id` `nullable` when the country has no states (verified on backend
+`origin/develop`, 2026-12-16). The portal counterpart is Settings ▸ Profile, frontend PR #544 —
+[FRONTEND.md](FRONTEND.md#settings--profile-address-validation-merged-2026-12-15-frontend-pr-544).

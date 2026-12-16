@@ -157,6 +157,19 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-16 update changed — address / State validation on Profile and website Sign Up (prose only)
+
+Frontend PR #544 (merged to `develop` 2026-12-15, `c832edd`) and website PR #80 (merged to
+`website-integration` 2026-12-15, `fa50b03`; ⚠️ not yet on website `develop`). No backend change.
+- ⭐ [FRONTEND — Profile address validation](FRONTEND.md#settings--profile-address-validation-merged-2026-12-15-frontend-pr-544):
+  Address, City, Country, Zip required, State only when the country has states, limits match
+  `UpdateProfileRequest`; three review decisions (tests-only save skips validation, zip `max:20` not the
+  signup rule, every field checked on save).
+- ⭐ [WEBSITE — Sign Up State optional](WEBSITE.md#sign-up-state-optional-for-countries-with-no-states-2026-12-15-pr-80--website-integration):
+  State hidden and not required for countries with no states; `state_id: null` sent.
+- Also: FRONTEND Conventions (zip rules differ by screen on purpose). `INDEXES/` not regenerated (no routes
+  or API calls changed).
+
 ### What the 2026-12-14 update changed — WS-670 expiry popup once per login (prose only)
 
 backend PR #417, frontend PR #539, both **open** against `develop` (popup-only extract of the WS-670 email branches, shipped without the
