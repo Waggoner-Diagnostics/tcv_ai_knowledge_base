@@ -37,7 +37,7 @@ same warning at boot.
 | Stripe | `STRIPE_KEY` `STRIPE_SECRET` `STRIPE_WEBHOOK_SECRET` |
 | HubSpot | `HUBSPOT_ACCESS_TOKEN` |
 | Turnstile | `TURNSTILE_SITE_KEY` `TURNSTILE_SECRET_KEY` |
-| **Credits** (WS-670) | `CREDITS_BALANCE_SOURCE` — `legacy` (default) / `allocations`. ☠️ **Not in `docker-compose.yml`'s explicit `environment:` list on `develop`**, so a value set only in the host `.env` may never reach the container — confirm how it is delivered before release day. Switch only after `credits:backfill-allocations --apply`, then `config:clear`/`config:cache` ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)) |
+| **Credits** (WS-670) | `CREDITS_BALANCE_SOURCE` — `legacy` (default) / `allocations`. Now passed through by `docker-compose.yml` (`CREDITS_BALANCE_SOURCE: ${CREDITS_BALANCE_SOURCE}`, added `e651e393` 2026-12-10, `develop`), so a host `.env` value reaches the container; it still has to be set there, and unset means `legacy`. Switch only after `credits:backfill-allocations --apply`, then `config:clear`/`config:cache` ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10)) |
 | **Legacy source DB** (`ws-459`) | `OLD_DB_CONNECTION` `OLD_DB_HOST` `OLD_DB_PORT` `OLD_DB_DATABASE` `OLD_DB_USERNAME` `OLD_DB_PASSWORD` |
 | **Patient export** (PR #291) | `PATIENT_EXPORT_MAX_ROWS` — optional, default **5 000** since 2026-10-05 (PR #298; was 50 000) ([CONFIGURATION.md](CONFIGURATION.md#configexportsphp-2026-09-29)). The XLSX is built in memory; do not set it above that without re-measuring |
 | **Legacy encryption** (`ws-459`) | **`LEGACY_MASTER_KEY`** (or `LEGACY_DEC_KEY`) `LEGACY_ENC_KEY` `LEGACY_DATA_KEY` · `LEGACY_ENCRYPTION_ENABLED` (deliberately **not** in compose) |
@@ -150,7 +150,7 @@ use `?:` rather than `env()`'s second argument, so setting either var empty is t
 
 **`DISTRIBUTOR_ENQUIRY_ENABLED`** (WS-714 (2026-12-11; website PR #75 → `website-integration`, backend PR #415 → `develop`; both merged 2026-12-14)) → `services.hubspot.distributor_enquiry_enabled`,
 default **off**, parsed with `filter_var(…, FILTER_VALIDATE_BOOLEAN)` so an empty value is also off. Off,
-`POST api/distributor-enquiry` answers 404. Listed in `.env.example`, not in compose. ☠️ `entrypoint.sh`
+`POST api/distributor-enquiry` answers 404. Listed in `.env.example` and passed through by `docker-compose.yml` (`4f88d339`, 2026-12-14). ☠️ `entrypoint.sh`
 runs `config:cache` on boot, so turning it on needs a real container env var and a restart, not a `.env`
 edit. Only turn it on together with restoring the website's custom form ([WEBSITE.md](WEBSITE.md)).
 
