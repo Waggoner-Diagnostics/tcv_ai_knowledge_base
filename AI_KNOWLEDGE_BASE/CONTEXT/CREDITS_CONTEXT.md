@@ -58,6 +58,10 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | `parent_credit_id` | **WS-670.** On a refund (`SOURCE_REVOKED`) or claw-back row: the grant it belongs to, whose expiry it inherits. Null on legacy rows |
 | `amount_paid` / `note` | **WS-670.** Super Admin only — `$hidden` on the model; only `CreditsController::index()/store()` call `makeVisible(Credits::SUPER_ADMIN_FIELDS)`. Null ("-") on grants created before the release. `price_per_credit` / `total_price` stay the list-price figure |
 | ~~`popup_30d_shown_at` / `popup_7d_shown_at`~~ | **WS-670, being dropped** (backend PR #417, frontend PR #539, open 2026-12-14): `2026_12_13_000002` removes them; the popup no longer records anything server-side |
+| `revoked_at` | **WS-705.** Timestamp set when an admin revokes the grant. `NULL` = live. Revoked rows are excluded from all balance maths (`countsTowardBalance()`, `scopeActive()`). The row is **never deleted** — revocation is now soft-delete only |
+| `revoked_by` | **WS-705.** `users.id` of the Super Admin who performed the revocation |
+| `revoke_cause` | **WS-705.** `NULL` (admin action) or `'parent_grant'` (the grant's parent was revoked, cascading to this returned credit) |
+| `return_reason` | **WS-705.** Meaningful only on `SOURCE_REVOKED` rows. String reason the refund was issued — set by every refund path so the credit history is fully auditable |
 
 ### Spend rows (`credit_consume`)
 | Column | Meaning |
@@ -343,6 +347,8 @@ have been utilized. Delete this record and remove the remaining 0?"*. The SPA mi
 the Utilized column renders `—` and the dialog says the record no longer counts toward the balance
 rather than quoting numbers. Any new consumer must treat null and zero as different answers.
 
+⭐ **WS-705 (merged 2026-12-18): revocation is now soft-delete.** See [Credit revocation (WS-705)](#credit-revocation-ws-705-merged-2026-12-18) below — the behaviour above describes the `ws-402` baseline; WS-705 replaces the delete step with a `revoked_at` stamp and cascades to returned credits.
+
 **One-time repair for accounts already carrying the old bug's hidden debt:**
 `php artisan credits:settle-negative-balances` (dry run by default; `--apply` to write) walks every user
 with any `credit_consume` history, and for each whose `consumed > granted` writes a `SOURCE_ADJUSTMENT`
@@ -540,6 +546,7 @@ Traps (verified on `9082ae22`):
   account-updated audit for the `usertype` change. `settleNegativeBalance()` (~`:613`) then writes a
   `SOURCE_ADJUSTMENT` row for everything consumed while unlimited (`credited_by` = acting admin); the demoted
   user ends at balance 0.
+  ⭐ **WS-705 update:** `revokeGrant()` now soft-deletes (`revoked_at` stamp) instead of hard-deleting. The demotion path goes through the same `revokeGrant()` call, so the grant row now stays in the DB with `revoked_at` set. The balance settlement and audit note above still apply.
 - Runs only on a usertype **transition** (before-value captured `UserController.php:223`, compared `:251-255`);
   a non-role update never re-grants.
 - Tests: `tests/Feature/Users/AuditedUserControllerTest.php` — ⚠️ both role-sync tests call
@@ -686,9 +693,8 @@ to the WS-670 plan in the workspace's `.claude/plans/credits-expiry-v3-dev-plan.
 - **Rollback is the flag** (`legacy`), never the migrations (rolling back drops Amount Paid / Note and the
   allocation history). The backfill writes nothing to `credits`, so `legacy` reads exactly as before.
 - The backfill **refuses `--apply` once the flag is `allocations`** (dry runs still work): after the switch the
-  allocations *are* the balance, and e.g. a revoked Unlimited grant is deleted with its allocations, so a replay
-  would charge those tests to finite grants. One run at a time (cache lock); each user's credit rows are locked
-  while that user is rebuilt.
+  allocations *are* the balance, and a replay would charge those tests to finite grants. One run at a time (cache lock); each user's credit rows are locked while that user is rebuilt.
+  ⭐ **WS-705 backfill fixes:** three edge cases corrected for environments where WS-705 revocations exist before the backfill runs. (1) Whole-revoked grants are excluded from the FIFO pass (`$realGrants` / `$fallback`) so their tests are not charged to them and disappear from balance. (2) `absorbIntoAdjustments()` now uses `$from->revoked_at->lte($adj->created_at)` (not a date-only `<`) to absorb spends from revoked Unlimited grants — `revokeGrant()` writes the grant's `revoked_at` and the Balance Adjustment in the same transaction, so the timestamps are equal on real data; a strict less-than never matched. (3) `traceConsumedOrigin()` excludes whole-revoked grants from the FIFO walk and skips the Unlimited short-circuit for grants revoked before the event.
 - Expected backfill result: balances stay the same or go **up** (`flag = UP`: clients whose expiring grant was
   spent then expired while they held other credit — the bug WS-670 fixes, D25). Any `DOWN: REVIEW` row blocks
   `--apply`. `adjustment_unexplained` / `unallocated` should be 0.
@@ -726,8 +732,9 @@ credit rows, then:
 - Automated refunds (`SendTestInvitationEmailsJob::markFailed()`, `invitations:send-pending`'s
   `expireStaleInvitations()`) pass `creditedBy: null, traceOrigin: false`. Both now **skip** an invitation whose
   credits expired first: `markCreditExpired()` instead of a refund.
-- Known gap (follow-up): revoking an Unlimited grant deletes it and its allocations; cancelling an invitation it
+- ☠️ **Known gap (follow-up):** revoking an Unlimited grant deletes it and its allocations; cancelling an invitation it
   paid for afterwards looks pre-switch and refunds a usable credit. No worse than pre-WS-670.
+  ⭐ **WS-705 partial close:** the grant row is now kept (`revoked_at` set, allocations preserved), so `findPayingAllocation()` still finds the allocation and the refund is correctly suppressed (Unlimited path → returns null, no credit issued). The gap only remains for invitations sent in the brief window between the WS-670 switch and WS-705 deploying.
 
 ### Expiry rules and checks
 - "Active" is unchanged (`scopeActive()` / `countsTowardBalance()`): `has_expiry = 0` or `expiry_date >= today`
@@ -844,3 +851,92 @@ credit rows, then:
 `validationSchemaAddCredits.test.js`, and updates to `InvitedPatientsTab`, `PatientTestList`, `userCreditSlice`,
 `invitationErrors`, `testActionAvailability`, `GetCreditsPopup` tests. Not covered: the migrations on MySQL, the
 backfill against a production-shaped dump (the runbook's dry-run step is the check).
+
+## Credit revocation (WS-705, merged 2026-12-18)
+
+Branches: TCV-Backend `WS-705`, TCV-Frontend `WS-705`. **Deploy after WS-670** (the backfill must run in the target environment before this reaches a database still in legacy mode — the backfill fixes above only matter during that window).
+
+### What changed
+
+**Before WS-705:** `Credits::revokeGrant()` hard-deleted the row (`$credits->delete()`). Every balance is `granted − consumed`, so deleting a fully-unspent grant was correct arithmetic, but: the row vanished from both history screens; cancelling a test that an Unlimited grant paid for returned a live, non-expiring credit; and `credit_allocations` for that grant were cascade-deleted, breaking `findPayingAllocation()`.
+
+**After WS-705:** every grant row is kept permanently. Revocation stamps `revoked_at` / `revoked_by` / `revoke_cause` and excludes the row from all balance maths. The `SOURCE_ADMIN_REVOKED` counter-entry still records what was taken (for partially-spent grants).
+
+### Schema
+
+| Migration | Change |
+|---|---|
+| `2026_XX_XX_..._add_revoked_and_return_reason_to_credits_table` | `credits.revoked_at` (timestamp nullable), `revoked_by` (FK → `users`, nullable), `revoke_cause` (string nullable), `return_reason` (string nullable) |
+
+### `Credits::revokeGrant($grant)` — updated return type
+
+`@return array{revoked: int, marked: bool, returned_revoked: int}`
+
+The whole function runs inside `DB::transaction()` with `lockForUpdate()`.
+
+| Case | What happens |
+|---|---|
+| Already revoked (`revoked_at !== null` after refresh under lock) | Returns `{revoked: 0, marked: false, returned_revoked: 0}` — concurrent admin won the race |
+| Unlimited grant | `markRevoked()` stamps `revoked_at`; `settleNegativeBalance()` writes the Adjustment; then `revokeReturnedCredits()` cascades to unspent Returned children |
+| Untouched finite grant | `markRevoked()` stamps `revoked_at`; cascade |
+| Partly spent finite grant | Keeps existing row (now with `revoked_at`); writes `SOURCE_ADMIN_REVOKED` counter-entry for `$unused`; cascade |
+| Fully spent / doesn't count toward balance | Nothing taken; controller returns 422 |
+
+`Credits::markRevoked($grant, $cause = null)` — sets `revoked_at = now()`, `revoked_by = auth()->id()`, `revoke_cause`.
+
+### Returned-credit cascade (`Credits::revokeReturnedCredits`)
+
+When a grant is revoked, every `SOURCE_REVOKED` child (returned credits from cancelled tests) that is still **unspent** and **counts toward balance** is also revoked (`revoke_cause = 'parent_grant'`). The function recurses — returns-of-returns are reached even if the intermediate row was spent (because R2 is a child of R1, and skipping R1 without descending would leave R2 live).
+
+☠️ **Skips expired returned credits** (`countsTowardBalance()` returns false) — an expiry date is copied from the parent grant (WS-670), so a returned credit that has expired alongside its grant is already worth nothing and must not be stamped revoked (double-revoking has no balance effect but pollutes the status display).
+
+`Credits::countRevokableReturned($grant, $allocation)` mirrors the same logic and is called by `CreditsController::index()` to populate `revocable_returned_credits` on each row for the confirm dialog — exact same recursion and `countsTowardBalance()` filter.
+
+### `countsTowardBalance()` updated
+
+Now also returns `false` when `revoked_at !== null`. This is the single gate used by balance maths, `scopeActive()`, and the cascade skip — keep them in step.
+
+### `CreditsController::destroy()` — updated response
+
+`removed: false` is always returned so `createPaginatedCrudSlice` does not optimistically remove the row from the admin list. The response also includes `revoked_returned_credits` (count of cascade-revoked Returned credits).
+
+| Outcome | Status | Message key | `data` |
+|---|---|---|---|
+| Whole grant revoked | 200 | `api.credits_deleted` | `{revoked_credits, revoked_returned_credits, available_credits, removed: false}` |
+| Partial (unspent part only) | 200 | `api.credits_partially_revoked` or `api.credits_partially_revoked_with_returned` | same + `removed: false` |
+| Nothing left to take | 422 | `api.credits_already_used` | — |
+| Already revoked (concurrent admin, race) | 422 | `api.credits_already_revoked` / `CREDITS_ALREADY_REVOKED` | — |
+
+☠️ **Race-condition fix:** `revokeGrant()` returns `{revoked: 0, marked: false}` for two distinct reasons — fully spent, or concurrent admin already revoked it. The controller re-reads `revoked_at` after getting 0 to pick the right error; without this, the loser of a concurrent revoke received "already used" instead of "already revoked".
+
+`GET api/credits` now also returns `revocable_returned_credits` per row for the confirm dialog, computed by `Credits::countRevokableReturned()`.
+
+### Invitation behaviour (product decision)
+
+Revoking any grant blocks every unstarted invitation it paid for — the patient sees "expired", the sender cannot resend or cancel, and **no credit is refunded**. `TestInvitation::isCreditExpired()` returns true when `grant.revoked_at !== null`; `isCreditRevoked()` distinguishes the wording. This mirrors the WS-670 expired-credits rule and is intentional: Unlimited is a time-limited item; revoking it leaves the client with no balance. The pre-WS-705 side-effect (hard-delete cleared `credit_id`, invitations stayed live) was not designed behaviour.
+
+Error code for blocked resend/revoke: `INVITATION_CREDITS_REVOKED`. `resend_blocked_reason: 'credits_revoked'` on the invitation row.
+
+### `getCreditHistory()` changes (PaymentController)
+
+- `revoked_at` is now sent as a full **ISO instant** (`toISOString()`) so the SPA can convert to the viewer's local day. Previously it was a UTC `Y-m-d` date, which could be a day off near midnight for non-UTC viewers.
+- `SOURCE_REVOKED` rows now use `$revokedStatus($isExpired ? 'expired' : 'returned')` — a returned credit that expired alongside its parent grant shows status `'expired'` instead of `'returned'`.
+
+### `traceConsumedOrigin()` fixes (Credits.php)
+
+- Revoked Unlimited grants no longer trigger the short-circuit: the check is now `$unlimited->revoked_at === null || $unlimited->revoked_at > $event->created_at` — only a grant that was live *at the event's timestamp* short-circuits.
+- Whole-revoked finite grants are excluded from the FIFO walk so they don't push position into the wrong grant.
+
+### Frontend changes
+
+| File | Change |
+|---|---|
+| `AddCredits.js` | Confirm dialog warns how many Returned credits will also be revoked (`revocable_returned_credits`). Revoked rows stay in the list (`removed: false`). |
+| `addCreditsColumns.js` | Status column: *Revoked* (with date), *Partly Revoked*, *Returned*. Info icon (ⓘ) with tooltip. "Utilized" shows `used + revoked` counts. Revoked Unlimited no longer hides Add Credits. |
+| `CreditPage.js` | User history: Returned vs Revoked labels; revocation date; Balance Adjustment tooltip covers both Unlimited *and* expired-grant cases; `revoked_at` comment updated to reflect ISO instant from backend. |
+| `InvitedPatientsTab.js` | Stale-row reload now also fires for `isCreditsRevokedError` and `isCreditsExpiredError`, not only test-in-progress errors. |
+| `testActionAvailability.js` | `resendBlockedMessage()` handles `credits_revoked` reason → "Credits for this invitation were revoked". |
+
+### Tests added
+
+Backend: two new `CreditRevokeOriginTest` cases (revoked Unlimited short-circuit, whole-revoked FIFO pollution), two new `CreditRevocationTest` cases (`revoked_returned_credits` count, returns-of-returns), two new `BackfillCreditAllocationsTest` cases (revoked Unlimited absorption with equal timestamps, whole-revoked finite grant). Frontend: `addCreditsColumns.test.js` updates.
