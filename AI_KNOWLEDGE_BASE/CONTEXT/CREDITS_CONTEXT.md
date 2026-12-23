@@ -351,7 +351,7 @@ rather than quoting numbers. Any new consumer must treat null and zero as differ
 ⭐ **WS-705 exception:** in `allocations` mode an Unlimited row's `used_credits` is a real count, not
 `null`. It is computed in `CreditsController::index()`, not by `getGrantAllocation()`. See the
 [rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23) and its
-[follow-up](#ws-705-follow-up-utilized-stays-put-after-the-revoke-branch-not-merged).
+[follow-up](#ws-705-follow-up-utilized-stays-put-after-the-revoke-merged-2026-12-23).
 
 ⭐ **WS-705 (merged 2026-12-18): revocation is now soft-delete.** See [Credit revocation (WS-705)](#credit-revocation-ws-705-merged-2026-12-18) below — the behaviour above describes the `ws-402` baseline; WS-705 replaces the delete step with a `revoked_at` stamp and cascades to returned credits.
 
@@ -970,7 +970,7 @@ Backend PR #428, frontend PR #550, branch `WS-705-unlimited-revoke-rework`, both
 - **Demotion:** cancelling against the removed default Unlimited returns nothing (UAT returns 1).
 - **`legacy` mode:** a cancel or failed send returns 1 with no expiry, Unlimited or not.
 - **Other grants are locked while Unlimited is active:** `DELETE api/credits/{id}` returns 422 `CREDITS_LOCKED_BY_UNLIMITED`. The Unlimited row stays deletable. Super Admins always hold Unlimited, so their finite grants cannot be removed.
-- **Unlimited row, Utilized:** used count only, excluding cancelled, failed and revoked (the [follow-up](#ws-705-follow-up-utilized-stays-put-after-the-revoke-branch-not-merged) stops cancels made after the revoke from lowering it). `null` ("—") in `legacy` mode, or when the backfill may have moved spends to a Balance Adjustment. Display only; balances and allocations are unchanged.
+- **Unlimited row, Utilized:** used count only, excluding cancelled, failed and revoked (the [follow-up](#ws-705-follow-up-utilized-stays-put-after-the-revoke-merged-2026-12-23) stops cancels made after the revoke from lowering it). `null` ("—") in `legacy` mode, or when the backfill may have moved spends to a Balance Adjustment. Display only; balances and allocations are unchanged.
 - **Customer Credit History:** Amount is "—" for Admin Assigned rows.
 - **Deleted Super Admin added again:** same email is rejected as taken (soft delete); a different email is a new account with no old credits.
 
@@ -987,9 +987,9 @@ Shorter cancel / revoke confirm ("You'll get the credit back, unless it has expi
 - Invitations already stamped `expired_at` by the 2026-12-18 build stay "Credits expired" on Dev/QA. No repair: that build never reached real users.
 - Tests: `tests/Feature/Credits/UnlimitedRevokeInvitationTest.php`. Nothing has been checked in a running app.
 
-### WS-705 follow-up: Utilized stays put after the revoke (branch, not merged)
+### WS-705 follow-up: Utilized stays put after the revoke (merged 2026-12-23)
 
-Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`), PR #430, **open, not merged into `develop`** as of 2026-12-23. No frontend change. Display only: balances and allocations are unchanged.
+Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`), PR #430, merged into `develop` on 2026-12-23. No frontend change. Display only: balances and allocations are unchanged.
 
 **Problem:** the rework subtracts every cancelled invitation and revoked test, so cancelling one *after* the Unlimited grant was revoked still lowered that grant's Utilized count.
 
@@ -1008,8 +1008,8 @@ Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`), PR #430, **op
 
 **Known gaps** (branch review 2026-12-23, all low severity, none fixed):
 
-1. **Deleting a test definition can push Utilized above `spent`** (new in this branch). `DELETE api/tests/{id}` is a hard delete that cascades to `test_invitations` and `patient_tests`, so `cancelled` falls while the Returned row stays. Two sent, grant revoked, one cancelled, test deleted: 2 becomes 3. `develop` drifts too (1 becomes 2). Capping at `spent` would stop the impossible number, not all drift.
+1. **Deleting a test definition can push Utilized above `spent`** (new with PR #430). `DELETE api/tests/{id}` is a hard delete that cascades to `test_invitations` and `patient_tests`, so `cancelled` falls while the Returned row stays. Two sent, grant revoked, one cancelled, test deleted: 2 becomes 3. It drifted before PR #430 too (1 becomes 2). Capping at `spent` would stop the impossible number, not all drift.
 2. **Demotion:** cancelling against a demoted Super Admin's default Unlimited returns nothing, so the count still drops. No test pins it.
 3. **Cancelled after the revoke but before the switch to `allocations`:** legacy refunds have no `parent_credit_id`, so nothing is added back and the cancel still lowers the count.
 
-**Tests:** `UnlimitedRevokeInvitationTest` (27) and all of `tests/Feature/Credits` (208) pass on SQLite; three of its tests fail against `develop`'s controller, as they should. Not checked: MySQL, a running app, a both-eyes test revoked after the grant.
+**Tests:** `UnlimitedRevokeInvitationTest` (27) and all of `tests/Feature/Credits` (208) pass on SQLite; three of its tests fail against the pre-#430 controller, as they should. Not checked: MySQL, a running app, a both-eyes test revoked after the grant.

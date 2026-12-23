@@ -159,7 +159,7 @@ it belongs to — as with `ws-343` / `ws-website-343`.
 
 ### What the 2026-12-23 follow-up changed — WS-705 Utilized count (prose only)
 
-Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`, PR #430, ⚠️ **open, not merged**): cancels made after an Unlimited grant is revoked no longer lower its Utilized count. Rule, three known gaps and test results in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-follow-up-utilized-stays-put-after-the-revoke-branch-not-merged). Also corrected there: an Unlimited grant is no longer deleted on revoke, and its `used_credits` is not always `null`. `INDEXES/` not regenerated (no routes or schema changed).
+Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`, PR #430, merged into `develop` on 2026-12-23): cancels made after an Unlimited grant is revoked no longer lower its Utilized count. Rule, three known gaps and test results in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-follow-up-utilized-stays-put-after-the-revoke-merged-2026-12-23). Also corrected there: an Unlimited grant is no longer deleted on revoke, and its `used_credits` is not always `null`. `INDEXES/` not regenerated (no routes or schema changed).
 
 ### What the 2026-12-23 update changed — WS-705 rework (prose only)
 
