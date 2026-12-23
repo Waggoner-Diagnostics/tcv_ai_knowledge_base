@@ -1368,6 +1368,8 @@ debugging the SPA. Likewise the content-restoring migrations above only fix rows
 
 ## Invitations expire with their credits (WS-670, merged 2026-12-10)
 
+**WS-705 rework (open PRs #428/#550):** revoking a grant does not end its invitations; only the grant's expiry date does. See [CREDITS_CONTEXT](CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-open-prs).
+
 Backend PR #412 / frontend PR #527. Credit side (balance flag, `spend()`, `refundFor()`):
 [CREDITS_CONTEXT](CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10).
 

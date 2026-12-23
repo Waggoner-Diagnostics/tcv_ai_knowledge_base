@@ -157,6 +157,10 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-23 update changed — WS-705 rework (prose only)
+
+Invitations now survive an Unlimited revoke and a cancel then returns 1 credit. Backend PR #428, frontend PR #550, both **open** against `develop`. Details and QA notes in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-open-prs).
+
 ### What the 2026-12-16 sync changed — status corrections (prose only)
 
 - Website PR #81 (WS-723 Interesting Links) is **merged** into `website-integration` (`dc5df78`); still not on website `develop`.
