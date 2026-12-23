@@ -134,6 +134,8 @@ Always **one** credit (at most — see WS-670 above), even for a two-row monocul
 balance-source flag and invitations that expire with their credits:
 [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#credits-expiry-ws-670-merged-2026-12-10).
 
+**WS-705 rework (merged 2026-12-23, PRs #428/#550):** once an Unlimited grant is revoked, cancelling what it paid for gives 1 credit back ([CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-merged-2026-12-23)).
+
 Once a test is started, Revoke is refused (all flows), and an In-Office test left unfinished shows **Resume Test** on
 the Test Taker page instead — [INVITATION_CONTEXT](CONTEXT/INVITATION_CONTEXT.md#in-progress-tests-no-revoke--resend-resume-for-in-office--ws-692-2026-11-25).
 Resend on a started Send Test / plain Test URL test mails the **same** link: its expiry is unchanged while it is valid,

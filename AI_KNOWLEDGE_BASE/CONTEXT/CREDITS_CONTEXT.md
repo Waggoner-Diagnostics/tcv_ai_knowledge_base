@@ -60,7 +60,7 @@ request, and never "correct" a balance by writing a number — write a grant or 
 | ~~`popup_30d_shown_at` / `popup_7d_shown_at`~~ | **WS-670, being dropped** (backend PR #417, frontend PR #539, open 2026-12-14): `2026_12_13_000002` removes them; the popup no longer records anything server-side |
 | `revoked_at` | **WS-705.** Timestamp set when an admin revokes the grant. `NULL` = live. Revoked rows are excluded from all balance maths (`countsTowardBalance()`, `scopeActive()`). The row is **never deleted** — revocation is now soft-delete only |
 | `revoked_by` | **WS-705.** `users.id` of the Super Admin who performed the revocation |
-| `revoke_cause` | **WS-705.** `NULL` (admin action) or `'parent_grant'` (the grant's parent was revoked, cascading to this returned credit) |
+| `revoke_cause` | **WS-705.** `NULL` (admin action) or `'parent_grant'` (the grant's parent was revoked, cascading to this returned credit) The rework adds `'demotion'` (default Unlimited removed with the Super Admin role). |
 | `return_reason` | **WS-705.** Meaningful only on `SOURCE_REVOKED` rows. String reason the refund was issued — set by every refund path so the credit history is fully auditable |
 
 ### Spend rows (`credit_consume`)
@@ -734,7 +734,7 @@ credit rows, then:
   credits expired first: `markCreditExpired()` instead of a refund.
 - ☠️ **Known gap (follow-up):** revoking an Unlimited grant deletes it and its allocations; cancelling an invitation it
   paid for afterwards looks pre-switch and refunds a usable credit. No worse than pre-WS-670.
-  ⭐ **WS-705 partial close:** the grant row is now kept (`revoked_at` set, allocations preserved), so `findPayingAllocation()` still finds the allocation and the refund is correctly suppressed (Unlimited path → returns null, no credit issued). The gap only remains for invitations sent in the brief window between the WS-670 switch and WS-705 deploying.
+  ⭐ **WS-705 partial close:** the grant row is now kept (`revoked_at` set, allocations preserved), so `findPayingAllocation()` still finds the allocation and the refund is correctly suppressed (Unlimited path → returns null, no credit issued). The gap only remains for invitations sent in the brief window between the WS-670 switch and WS-705 deploying. **Superseded by the [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23):** a cancel after the revoke now returns 1 credit.
 
 ### Expiry rules and checks
 - "Active" is unchanged (`scopeActive()` / `countsTowardBalance()`): `has_expiry = 0` or `expiry_date >= today`
@@ -913,6 +913,8 @@ Now also returns `false` when `revoked_at !== null`. This is the single gate use
 
 ### Invitation behaviour (product decision)
 
+☠️ **Reversed by the [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23) (merged 2026-12-23).** The next two paragraphs describe the 2026-12-18 build.
+
 Revoking any grant blocks every unstarted invitation it paid for — the patient sees "expired", the sender cannot resend or cancel, and **no credit is refunded**. `TestInvitation::isCreditExpired()` returns true when `grant.revoked_at !== null`; `isCreditRevoked()` distinguishes the wording. This mirrors the WS-670 expired-credits rule and is intentional: Unlimited is a time-limited item; revoking it leaves the client with no balance. The pre-WS-705 side-effect (hard-delete cleared `credit_id`, invitations stayed live) was not designed behaviour.
 
 Error code for blocked resend/revoke: `INVITATION_CREDITS_REVOKED`. `resend_blocked_reason: 'credits_revoked'` on the invitation row.
@@ -929,6 +931,8 @@ Error code for blocked resend/revoke: `INVITATION_CREDITS_REVOKED`. `resend_bloc
 
 ### Frontend changes
 
+The [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23) changes the Utilized count and removes the `credits_revoked` state.
+
 | File | Change |
 |---|---|
 | `AddCredits.js` | Confirm dialog warns how many Returned credits will also be revoked (`revocable_returned_credits`). Revoked rows stay in the list (`removed: false`). |
@@ -940,3 +944,39 @@ Error code for blocked resend/revoke: `INVITATION_CREDITS_REVOKED`. `resend_bloc
 ### Tests added
 
 Backend: two new `CreditRevokeOriginTest` cases (revoked Unlimited short-circuit, whole-revoked FIFO pollution), two new `CreditRevocationTest` cases (`revoked_returned_credits` count, returns-of-returns), two new `BackfillCreditAllocationsTest` cases (revoked Unlimited absorption with equal timestamps, whole-revoked finite grant). Frontend: `addCreditsColumns.test.js` updates.
+
+### WS-705 rework: Unlimited revoke (merged 2026-12-23)
+
+Backend PR #428, frontend PR #550, branch `WS-705-unlimited-revoke-rework`, both merged into `develop` on 2026-12-23. Deploy the backend first. Rules below are for `allocations` mode unless stated.
+
+#### Behaviour
+- **Revoking a grant no longer blocks its invitations.** Only the grant's own expiry date does. `isCreditExpired()` / `scopeCreditExpired()` ignore `revoked_at`. `INVITATION_CREDITS_REVOKED` and `credits_revoked` are gone.
+- **Refunds depend on what paid:**
+
+| Case | Finite | Unlimited, active | Unlimited, revoked |
+|---|---|---|---|
+| Send fails or is never delivered | 1 back | nothing | 1 back |
+| Delivered link expires (7 days) | nothing automatically | nothing automatically | nothing automatically |
+| User cancels an expired link | 1 back | nothing | 1 back |
+
+- The refund carries the paying grant's expiry (none if it had none). No cap. Credits past their own expiry give nothing usable.
+- Cancelling a "Link Expired" invitation still returns the credit: kept on purpose, as UAT does the same.
+- **Demotion:** cancelling against the removed default Unlimited returns nothing (UAT returns 1).
+- **`legacy` mode:** a cancel or failed send returns 1 with no expiry, Unlimited or not.
+- **Other grants are locked while Unlimited is active:** `DELETE api/credits/{id}` returns 422 `CREDITS_LOCKED_BY_UNLIMITED`. The Unlimited row stays deletable. Super Admins always hold Unlimited, so their finite grants cannot be removed.
+- **Unlimited row, Utilized:** used count only, excluding cancelled, failed and revoked. `null` ("—") in `legacy` mode, or when the backfill may have moved spends to a Balance Adjustment. Display only; balances and allocations are unchanged.
+- **Customer Credit History:** Amount is "—" for Admin Assigned rows.
+- **Deleted Super Admin added again:** same email is rejected as taken (soft delete); a different email is a new account with no old credits.
+
+#### Code
+- `Credits::refundFor()` returns null when the paying grant is Unlimited and live, or revoked with `revoke_cause = REVOKE_CAUSE_DEMOTION`.
+- `Credits::spendMovedToAdjustment()` mirrors `absorbIntoAdjustments()`; change them together.
+- `CreditAllocation::cancelledByGrant()` feeds the Utilized count.
+- `CreditsController::revokeCredit()` locks the invitation and test rows, then re-runs `revokeRefusal()`, so two requests refund once. ☠️ The lock is untested: SQLite has no row locks.
+
+#### Screens
+Shorter cancel / revoke confirm ("You'll get the credit back, unless it has expired or came from active Unlimited credits."), required-field marks with `aria-required` on Add Test Credits, "Test Taker Email" on Send Test, normal pointer on info icons. An active Unlimited hides the Add Credits form even when its row is on another page.
+
+#### QA notes
+- Invitations already stamped `expired_at` by the 2026-12-18 build stay "Credits expired" on Dev/QA. No repair: that build never reached real users.
+- Tests: `tests/Feature/Credits/UnlimitedRevokeInvitationTest.php`. Nothing has been checked in a running app.
