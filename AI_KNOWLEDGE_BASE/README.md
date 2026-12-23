@@ -159,7 +159,7 @@ it belongs to — as with `ws-343` / `ws-website-343`.
 
 ### What the 2026-12-23 update changed — WS-705 rework (prose only)
 
-Invitations now survive an Unlimited revoke and a cancel then returns 1 credit. Backend PR #428, frontend PR #550, both **open** against `develop`. Details and QA notes in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-open-prs).
+Invitations now survive an Unlimited revoke and a cancel then returns 1 credit. Backend PR #428, frontend PR #550, both merged into `develop` on 2026-12-23. Details and QA notes in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-merged-2026-12-23).
 
 ### What the 2026-12-16 sync changed — status corrections (prose only)
 

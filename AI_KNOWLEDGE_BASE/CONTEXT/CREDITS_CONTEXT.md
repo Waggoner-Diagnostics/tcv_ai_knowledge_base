@@ -734,7 +734,7 @@ credit rows, then:
   credits expired first: `markCreditExpired()` instead of a refund.
 - ☠️ **Known gap (follow-up):** revoking an Unlimited grant deletes it and its allocations; cancelling an invitation it
   paid for afterwards looks pre-switch and refunds a usable credit. No worse than pre-WS-670.
-  ⭐ **WS-705 partial close:** the grant row is now kept (`revoked_at` set, allocations preserved), so `findPayingAllocation()` still finds the allocation and the refund is correctly suppressed (Unlimited path → returns null, no credit issued). The gap only remains for invitations sent in the brief window between the WS-670 switch and WS-705 deploying. **Superseded by the [WS-705 rework](#ws-705-rework-unlimited-revoke-open-prs):** a cancel after the revoke now returns 1 credit.
+  ⭐ **WS-705 partial close:** the grant row is now kept (`revoked_at` set, allocations preserved), so `findPayingAllocation()` still finds the allocation and the refund is correctly suppressed (Unlimited path → returns null, no credit issued). The gap only remains for invitations sent in the brief window between the WS-670 switch and WS-705 deploying. **Superseded by the [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23):** a cancel after the revoke now returns 1 credit.
 
 ### Expiry rules and checks
 - "Active" is unchanged (`scopeActive()` / `countsTowardBalance()`): `has_expiry = 0` or `expiry_date >= today`
@@ -913,7 +913,7 @@ Now also returns `false` when `revoked_at !== null`. This is the single gate use
 
 ### Invitation behaviour (product decision)
 
-☠️ **Reversed by the [WS-705 rework](#ws-705-rework-unlimited-revoke-open-prs) (open PRs).** The next two paragraphs describe `develop` as merged on 2026-12-18.
+☠️ **Reversed by the [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23) (merged 2026-12-23).** The next two paragraphs describe the 2026-12-18 build.
 
 Revoking any grant blocks every unstarted invitation it paid for — the patient sees "expired", the sender cannot resend or cancel, and **no credit is refunded**. `TestInvitation::isCreditExpired()` returns true when `grant.revoked_at !== null`; `isCreditRevoked()` distinguishes the wording. This mirrors the WS-670 expired-credits rule and is intentional: Unlimited is a time-limited item; revoking it leaves the client with no balance. The pre-WS-705 side-effect (hard-delete cleared `credit_id`, invitations stayed live) was not designed behaviour.
 
@@ -931,7 +931,7 @@ Error code for blocked resend/revoke: `INVITATION_CREDITS_REVOKED`. `resend_bloc
 
 ### Frontend changes
 
-The [WS-705 rework](#ws-705-rework-unlimited-revoke-open-prs) changes the Utilized count and removes the `credits_revoked` state.
+The [WS-705 rework](#ws-705-rework-unlimited-revoke-merged-2026-12-23) changes the Utilized count and removes the `credits_revoked` state.
 
 | File | Change |
 |---|---|
@@ -945,9 +945,9 @@ The [WS-705 rework](#ws-705-rework-unlimited-revoke-open-prs) changes the Utiliz
 
 Backend: two new `CreditRevokeOriginTest` cases (revoked Unlimited short-circuit, whole-revoked FIFO pollution), two new `CreditRevocationTest` cases (`revoked_returned_credits` count, returns-of-returns), two new `BackfillCreditAllocationsTest` cases (revoked Unlimited absorption with equal timestamps, whole-revoked finite grant). Frontend: `addCreditsColumns.test.js` updates.
 
-### WS-705 rework: Unlimited revoke (open PRs)
+### WS-705 rework: Unlimited revoke (merged 2026-12-23)
 
-Backend PR #428, frontend PR #550, branch `WS-705-unlimited-revoke-rework`, both open into `develop` as of 2026-12-23. **Not merged.** Deploy the backend first. Rules below are for `allocations` mode unless stated.
+Backend PR #428, frontend PR #550, branch `WS-705-unlimited-revoke-rework`, both merged into `develop` on 2026-12-23. Deploy the backend first. Rules below are for `allocations` mode unless stated.
 
 #### Behaviour
 - **Revoking a grant no longer blocks its invitations.** Only the grant's own expiry date does. `isCreditExpired()` / `scopeCreditExpired()` ignore `revoked_at`. `INVITATION_CREDITS_REVOKED` and `credits_revoked` are gone.
