@@ -157,6 +157,10 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-23 follow-up changed — WS-705 Utilized count (prose only)
+
+Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`, PR #430, merged into `develop` on 2026-12-23): cancels made after an Unlimited grant is revoked no longer lower its Utilized count. Rule, three known gaps and test results in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-follow-up-utilized-stays-put-after-the-revoke-merged-2026-12-23). Also corrected there: an Unlimited grant is no longer deleted on revoke, and its `used_credits` is not always `null`. `INDEXES/` not regenerated (no routes or schema changed).
+
 ### What the 2026-12-23 update changed — WS-705 rework (prose only)
 
 Invitations now survive an Unlimited revoke and a cancel then returns 1 credit. Backend PR #428, frontend PR #550, both merged into `develop` on 2026-12-23. Details and QA notes in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-rework-unlimited-revoke-merged-2026-12-23).
@@ -649,7 +653,7 @@ them as "if ws-402 merges". What changes when it does:
 | `credits.source` values | `0` Manual · `1` Purchased · `2` Revoked | + `3` `SOURCE_ADMIN_REVOKED` · `4` `SOURCE_ADJUSTMENT` (ledger-balancing entry) |
 | `credits.original_source` | column does not exist | new nullable column; on a `SOURCE_REVOKED` row it records which underlying grant (Manual/Purchase) funded the test being refunded, traced FIFO via `Credits::traceConsumedOrigin()` |
 | `CreditsPolicy::delete()` | `true` only for `source === SOURCE_MANUAL`, **and `$user` is never read** — any authenticated user can delete anyone's grant ([S-19](SECURITY.md#s-19)) | `$user->isSuperAdmin()` **first**, then the source rules. Also `true` for a `SOURCE_REVOKED` row whose `original_source === SOURCE_MANUAL` — a refund of manually-granted credits is deletable; one tracing back to a purchase never is. ⚠️ `index()` stays unscoped |
-| `GET api/credits` (list) response | grant rows only | each row also carries `used_credits` / **`revoked_credits`** / `remaining_credits` from `Credits::getGrantAllocation()`. used and revoked are **separate** — both draw a grant down, but only `used` is something the user did. **All three are `null`, not `0`, on a row the allocation never covered** (unlimited, or expired) — null means "not computed" |
+| `GET api/credits` (list) response | grant rows only | each row also carries `used_credits` / **`revoked_credits`** / `remaining_credits` from `Credits::getGrantAllocation()`. used and revoked are **separate** — both draw a grant down, but only `used` is something the user did. **All three are `null`, not `0`, on a row the allocation never covered** (unlimited, or expired) — null means "not computed". Since WS-705 an Unlimited row's `used_credits` is a real count in `allocations` mode |
 | `DELETE api/credits/{id}` response | hand-built `response()->json()` | `ApiResponse` on both branches, so the 422 carries `success: false`; 200 returns `{revoked_credits, available_credits, removed}` and a message naming the split when only part of a grant was taken. `removed: false` tells the client the row survived. Adds 3 lang keys and a trailing `array $replace` to `ApiResponse::success()`/`error()` |
 | `AuthorizationException` (`$this->authorize()` denial) | **500**, per fact #1 above / [ERROR_HANDLING.md](ERROR_HANDLING.md) | **403** — `Handler.php` gains a dedicated branch. Scoped to this one exception type only; `ModelNotFoundException` and the rest are still 500 |
 | Artisan commands | — | + `credits:settle-negative-balances {--apply}` — one-time repair for accounts already carrying pre-fix hidden debt (dry run by default) |
