@@ -665,7 +665,7 @@ screen components. A change to a screen affects all three; a change to a **route
 - none → the result is rendered.
 
 **Close** shows only on the invitation route, and only when the org has neither the print (`1`) nor the
-download (`2`) privilege. The ids live in `src/constants/privileges.js` (since frontend PR #552,
+download (`2`) privilege. The ids live in `src/constants/privileges.js` (since WS-737, frontend PR #552,
 2026-12-31; the page used `2` / `3` before) and must match the backend's `Privilege` constants:
 [ORG — Print and Download privileges](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges).
 

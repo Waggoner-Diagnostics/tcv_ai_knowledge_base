@@ -147,7 +147,7 @@ privilege gate that shipped alongside it (`organizationAllowsDownload()`) was **
 check — it only asked whether *some* organization permits downloads, which every test-taker's own org
 answers yes to, and it read `org_id` from request input, so appending `?org_id=<any org with the
 download privilege>` defeated it outright. Both are fixed; `org_id` now comes from the credential.
-Since 2026-12-31 (PR #438) that gate accepts the print **or** the download privilege
+Since 2026-12-31 (WS-737, PR #438) that gate accepts the print **or** the download privilege
 ([ORG](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges)); the ownership check is unchanged.
 
 **The five endpoints below are unchanged and still unscoped.**

@@ -157,7 +157,7 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
-### What the 2026-12-31 update changed — result page Print / Download privileges (prose only)
+### What the 2026-12-31 update changed — WS-737 result page Print / Download privileges (prose only)
 
 Backend PR #438 (merge `3525bff0`) and frontend PR #552 (merge `99e0268`), both merged into `develop` on 2026-12-31: the privilege ids are print `1` and download `2`, and either one allows the result PDF. Details in [ORGANIZATION_CONTEXT](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges). Also added: improvement I-9, one browser window holds only one test session ([FRONTEND](FRONTEND.md#the-result-page-close-button), [SECURITY S-02](SECURITY.md#s-02--test-session-endpoints-never-check-that-the-caller-owns-the-test)). `INDEXES/` not regenerated.
 

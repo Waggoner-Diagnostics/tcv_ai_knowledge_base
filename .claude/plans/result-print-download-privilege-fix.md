@@ -1,3 +1,4 @@
+> **Ticket:** WS-737
 > **Status:** Draft 2026-12-31, approved the same day. Merged into `develop` on 2026-12-31: TCV-Backend PR 438, TCV-Frontend PR 552. Not yet tested in a browser; QA sheet in section 8.
 > **Branches:** built and tested on `develop` first, then the same changes go on a hotfix branch cut from the release branch (TCV-Backend and TCV-Frontend)
 > **Constraint:** code only. No migrations, no seeding, no data edits by script.
