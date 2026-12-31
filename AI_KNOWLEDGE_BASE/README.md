@@ -157,6 +157,10 @@ corner-clipping fix, written up in
 website repo holds local branches under both names, so read every `ws-373` note together with the repo
 it belongs to — as with `ws-343` / `ws-website-343`.
 
+### What the 2026-12-31 update changed — result page Print / Download privileges (prose only)
+
+Backend PR #438 (merge `3525bff0`) and frontend PR #552 (merge `99e0268`), both merged into `develop` on 2026-12-31: the privilege ids are print `1` and download `2`, and either one allows the result PDF. Details in [ORGANIZATION_CONTEXT](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges). Also added: improvement I-9, one browser window holds only one test session ([FRONTEND](FRONTEND.md#the-result-page-close-button), [SECURITY S-02](SECURITY.md#s-02--test-session-endpoints-never-check-that-the-caller-owns-the-test)). `INDEXES/` not regenerated.
+
 ### What the 2026-12-23 follow-up changed — WS-705 Utilized count (prose only)
 
 Backend branch `WS-705-utilized-stable-after-revoke` (`48575453`, PR #430, merged into `develop` on 2026-12-23): cancels made after an Unlimited grant is revoked no longer lower its Utilized count. Rule, three known gaps and test results in [CREDITS_CONTEXT](CONTEXT/CREDITS_CONTEXT.md#ws-705-follow-up-utilized-stays-put-after-the-revoke-merged-2026-12-23). Also corrected there: an Unlimited grant is no longer deleted on revoke, and its `used_credits` is not always `null`. `INDEXES/` not regenerated (no routes or schema changed).

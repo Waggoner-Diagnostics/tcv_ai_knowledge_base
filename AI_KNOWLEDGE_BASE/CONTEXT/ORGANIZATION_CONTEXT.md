@@ -34,8 +34,32 @@ These are read by `getPatientForm()` and drive what the SPA renders on the publi
 + `getPatientForm()` here, and the form renderer in `TCV-Frontend` — see
 [FULLSTACK_MAP.md](../FULLSTACK_MAP.md).
 
-`privileges` and `allowed_tests` are many-to-many; `getOrganizationPrivileges()` and
-`getDefaultTests()` expose them to the session.
+`privileges` and `allowed_tests` are JSON lists of ids on `organizations` (the same-named relationship
+methods point at tables nothing uses); `getOrganizationPrivileges()` and `getDefaultTests()` expose them
+to the session.
+
+### Print and Download privileges
+
+`organizations.privileges` holds ids from the `privileges` table, as `PrivilegesTableSeeder` creates them:
+
+| Id | Privilege | Constant | Result page (test takers only) |
+|---|---|---|---|
+| `1` | print page | `Privilege::PRINT_PAGE` | **Print** |
+| `2` | download certificate | `Privilege::DOWNLOAD_CERTIFICATE` | **Download PDF** |
+
+- Both buttons fetch `GET api/test-result/{id}/download-pdf`, so `TestController::organizationAllowsDownload()`
+  allows it with **either** id. A print-only organisation's test taker can therefore save the PDF
+  (confirmed as expected, 2026-12-31). With neither: 403. Someone else's test: 404.
+- Logged-in users skip the check and always see both buttons.
+- ☠️ **The ids are fixed in three places:** the seeder, `app/Models/Privilege.php` and the SPA's
+  `src/constants/privileges.js`. Until 27 April 2026 the seeder also created "save page" as `1`, which made
+  them `2` and `3`; the code kept those numbers, so organisations with both enabled got "Access Denied" on
+  Print and no Download button. Fixed by backend PR #438 and frontend PR #552 (both on `develop` since
+  2026-12-31; hotfix to the release branch pending). QA, UAT and production were confirmed as `1` / `2`.
+- An organisation last saved under the old numbering keeps ids that now mean something else. None holding
+  `3` was found in production or UAT. If one reports wrong buttons, re-select its privileges in the form.
+- Tests: `tests/Feature/Authorization/ResultPdfPrivilegeTest.php` (11, including the constants against the
+  seeder). Plan and QA sheet: [result-print-download-privilege-fix](../../.claude/plans/result-print-download-privilege-fix.md).
 
 ---
 

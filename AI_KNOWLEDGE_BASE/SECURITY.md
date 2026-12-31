@@ -145,8 +145,10 @@ not in the table below but had the same defect. It gained
 `TestController::callerOwnsPatientTest()`, binding the certificate to the caller's session. The
 privilege gate that shipped alongside it (`organizationAllowsDownload()`) was **not** an ownership
 check — it only asked whether *some* organization permits downloads, which every test-taker's own org
-answers yes to, and it read `org_id` from request input, so appending `?org_id=<any org with
-privilege 3>` defeated it outright. Both are fixed; `org_id` now comes from the credential.
+answers yes to, and it read `org_id` from request input, so appending `?org_id=<any org with the
+download privilege>` defeated it outright. Both are fixed; `org_id` now comes from the credential.
+Since 2026-12-31 (PR #438) that gate accepts the print **or** the download privilege
+([ORG](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges)); the ownership check is unchanged.
 
 **The five endpoints below are unchanged and still unscoped.**
 
@@ -172,6 +174,11 @@ not a UUID.
 **Practically:** any holder of any valid session token can read another patient's result, or submit
 answers into another patient's test, given the id. UUIDs make `unique_test_id` unguessable; the
 **integer `test_answer_id` in `performTest` is not**. The UUID is doing authorisation's job.
+
+**Seen in QA (2026-12-31):** with two tests opened in one browser window, the first result page still
+loaded on the second test's session (`getTestResult()`, no check) while its PDF was refused with 404
+(`callerOwnsPatientTest()`). Logged as improvement I-9 in
+[the improvements log](../.claude/plans/test-email-and-account-restriction-fixes.md#improvements-log-not-in-this-release).
 
 **Fix shape:** derive the permitted `unique_test_id` from the session in `FlexibleAuthMiddleware`
 (it already loads `LmsSession->unique_test_id`) and assert it in the service, not the controller.

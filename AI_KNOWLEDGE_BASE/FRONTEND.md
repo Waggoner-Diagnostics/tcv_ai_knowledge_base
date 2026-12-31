@@ -664,8 +664,15 @@ screen components. A change to a screen affects all three; a change to a **route
 - any other URL → token removed, then `window.location.href = …`;
 - none → the result is rendered.
 
-**Close** shows only on the invitation route, and only when the org has neither the print (`2`) nor the
-download (`3`) privilege.
+**Close** shows only on the invitation route, and only when the org has neither the print (`1`) nor the
+download (`2`) privilege. The ids live in `src/constants/privileges.js` (since frontend PR #552,
+2026-12-31; the page used `2` / `3` before) and must match the backend's `Privilege` constants:
+[ORG — Print and Download privileges](CONTEXT/ORGANIZATION_CONTEXT.md#print-and-download-privileges).
+
+☠️ **One window, one test session.** `test_invitation_session_token` is a single `localStorage` key, so
+opening a second test in any tab replaces the first test's session. Reloading the first result page then
+shows the result, but Print and Download answer 404 "Not found". Improvement I-9 in
+[the improvements log](../.claude/plans/test-email-and-account-restriction-fixes.md#improvements-log-not-in-this-release).
 
 ☠️ **On `develop`, Close does nothing.** It calls `window.close()`, which browsers allow only for a tab a
 script opened. Every invitation and organisation flow reaches this page by plain navigation
@@ -689,7 +696,7 @@ the slice isn't persisted.
 
 ⚠️ **This is a client-side logout only.** The `TestSession` / `OrganizationPatientSession` stays valid on
 the server until it expires. Anyone who copied the token can still use it. Pinned by
-`ResultPage/ResultPage.test.js` (3), which follows the virtual `react-router-dom` mock pattern
+`ResultPage/ResultPage.test.js` (8, five of them the Print / Download buttons), which follows the virtual `react-router-dom` mock pattern
 ([TESTING.md](TESTING.md)).
 
 ☠️ **Plate URLs are pre-signed and short-lived.** `getPlateUrl` returns a URL valid 900 s, cached
