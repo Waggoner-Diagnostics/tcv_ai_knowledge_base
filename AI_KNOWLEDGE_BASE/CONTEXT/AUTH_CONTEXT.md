@@ -57,7 +57,7 @@ merged by tiers **3 and 4 only**. On tiers 1 and 2 they stayed raw client input,
 checks read them anyway, so:
 
 - `org_session_id` (any value) short-circuited `callerOwnsPatient()` to `true` against any patient;
-- `?org_id=<org with privilege 3>` defeated the certificate-download gate;
+- `?org_id=<org with the download privilege>` defeated the certificate-download gate;
 - a body `patient_id` let any session mail itself a resume link for someone else's test.
 
 Merged keys are safe to *read* on the tier that merged them. They are not safe to *authorize* on,

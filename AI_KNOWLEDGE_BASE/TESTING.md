@@ -318,12 +318,13 @@ known-bad case.
 
 ☠️ **Still uncovered on that branch, and "the suite passes" is not evidence for any of it:** the
 session-token hashing migration, the `session_superseded` / `test_completed` middleware branches,
-`organizationAllowsDownload()`'s positive path, the `/up` marker behaviour, and every
+the `/up` marker behaviour, and every
 `lockForUpdate()` concurrency claim. The entrypoint bootstrap fix
 ([DEPLOYMENT.md](DEPLOYMENT.md) traps 3–4) is likewise verified by direct reproduction against a real
 empty database, not by the suite — nothing in PHPUnit boots a container. Several assertions in the
 authorization tests are `assertNotEquals(200)` rather than an exact status, so an unrelated 500 would
-satisfy them.
+satisfy them. (`organizationAllowsDownload()` was on this list; `ResultPdfPrivilegeTest` has covered it since
+2026-12-31.)
 
 `ws-402` measured 2026-09-07 (after the fourth review round): **273 passed, 817 assertions, 0 failed**. It
 branches off the `ws-401` line, so it carries all of the above; its own delta is the 7 credits cases
